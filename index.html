@@ -4585,7 +4585,8 @@ const urbanPlanningSLDStyles = [
     { test: v => v.includes('瓦斯加壓站'), fill: '#B7B7B7', title: '瓦斯加壓站' },
     { test: v => v.includes('運動中心'), fill: '#00FF00', title: '運動中心用地' },
     { test: v => v.includes('電信專用區'), fill: '#007FFF', title: '電信專用區' },
-    { test: v => v.includes('人行步道'), fill: '#FFFFFF', title: '人行步道' },  
+    { test: v => v.includes('人行步道'), fill: '#FFFFFF', title: '人行步道' },
+    { test: v => v.includes('人行廣場用地'), fill: 'url(#redGridPattern)', title: '人行廣場用地' },  
 ];
 function getUrbanPlanningSLDStyle(properties) {
     if (!properties) return null;
@@ -4606,7 +4607,39 @@ function getUrbanPlanningSLDStyle(properties) {
         dashArray: null
     };
 }
+function ensureRedGridPattern() {
+    document.querySelectorAll('.leaflet-overlay-pane svg').forEach(svg => {
+        if (svg.querySelector('#redGridPattern')) return;
 
+        let defs = svg.querySelector('defs');
+
+        if (!defs) {
+            defs = document.createElementNS(
+                'http://www.w3.org/2000/svg', 'defs'
+            );
+            svg.prepend(defs);
+        }
+
+        const pattern = document.createElementNS(
+            'http://www.w3.org/2000/svg', 'pattern'
+        );
+
+        pattern.setAttribute('id', 'redGridPattern');
+        pattern.setAttribute('patternUnits', 'userSpaceOnUse');
+        pattern.setAttribute('width', '14');
+        pattern.setAttribute('height', '14');
+
+        pattern.innerHTML = `
+            <rect width="14" height="14" fill="#FFFFFF"/>
+            <path d="M0 0 L14 14 M0 14 L14 0"
+                  stroke="#FF0000"
+                  stroke-width="0.6"
+                  fill="none"/>
+        `;
+
+        defs.appendChild(pattern);
+    });
+}
 function extractStyleFromProperties(properties) {
     const style = { ...defaultStyles };
     
