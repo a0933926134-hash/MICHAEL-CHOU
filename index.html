@@ -2180,6 +2180,253 @@ body.mobile-mode .about-link-btn {
     background: #FFF1F1;
     border-radius: 8px;
 }    
+
+/* =========================================
+   🖨️ 圖台中間最上方列印工具列 & 列印專屬排版
+========================================= */
+#topCenterPrintBar {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 950;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.14);
+    display: flex;
+    align-items: center;
+    padding: 4px;
+    gap: 4px;
+    backdrop-filter: blur(4px);
+}
+
+#topCenterPrintBar button {
+    border: none;
+    background: transparent;
+    color: #1f2937;
+    padding: 6px 14px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+#topCenterPrintBar button:hover {
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+
+#topCenterPrintBar button.primary-print-btn {
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: #ffffff;
+}
+
+#topCenterPrintBar button.primary-print-btn:hover {
+    background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+    color: #ffffff;
+}
+
+body.mobile-mode #topCenterPrintBar .print-btn-text-full {
+    display: none;
+}
+
+body:not(.mobile-mode) #topCenterPrintBar .print-btn-text-short {
+    display: none;
+}
+
+.print-option-group {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+}
+
+.print-option-group h4 {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1e293b;
+    margin: 0 0 8px 0;
+}
+
+.print-check-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.print-check-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #334155;
+    cursor: pointer;
+}
+
+.print-check-item input[type="checkbox"],
+.print-check-item input[type="radio"] {
+    accent-color: #2563eb;
+    cursor: pointer;
+}
+
+/* 列印專用報表容器（平時隱藏） */
+#printReportContainer {
+    display: none;
+}
+
+@media print {
+    @page {
+        margin: 10mm;
+    }
+
+    html, body {
+        height: auto !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    /* 隱藏所有操作介面與浮動控制列 */
+    #sidebar,
+    #deviceToggle,
+    #topCenterPrintBar,
+    #toolbar,
+    #drawToolbar,
+    #layerControlPanel,
+    #planningLayerManagerModal,
+    #resultPanel,
+    #routeCard,
+    #statusBar,
+    #geoLocationStatus,
+    .about-link-btn,
+    .modal,
+    .toast,
+    .leaflet-control-container {
+        display: none !important;
+    }
+
+    body.printing-active #printReportContainer {
+        display: block !important;
+        width: 100%;
+        color: #111827;
+        font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    body.printing-active #printHeaderBlock {
+        border-bottom: 2px solid #1d4ed8;
+        padding-bottom: 8px;
+        margin-bottom: 10px;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+    }
+
+    body.printing-active #printHeaderBlock h1 {
+        font-size: 20px;
+        font-weight: 700;
+        color: #1e3a8a;
+        margin: 0;
+    }
+
+    body.printing-active #printHeaderBlock .print-meta-date {
+        font-size: 11px;
+        color: #4b5563;
+    }
+
+    body.printing-active #printSummaryBlock {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        background: #f8fafc !important;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 8px 12px;
+        margin-bottom: 10px;
+        font-size: 12px;
+    }
+
+    body.printing-active #printSummaryBlock div strong {
+        color: #1e40af;
+    }
+
+    body.printing-active #map {
+        position: relative !important;
+        width: 100% !important;
+        height: 440px !important;
+        border: 1px solid #94a3b8;
+        border-radius: 6px;
+        margin-bottom: 10px;
+        page-break-inside: avoid;
+    }
+
+    body.printing-active.print-hide-map #map {
+        display: none !important;
+    }
+
+    body.printing-active #printTableBlock {
+        margin-top: 8px;
+        margin-bottom: 10px;
+    }
+
+    body.printing-active #printTableBlock h3 {
+        font-size: 14px;
+        font-weight: 700;
+        color: #1e293b;
+        margin: 0 0 6px 0;
+    }
+
+    body.printing-active #printTableBlock table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+    }
+
+    body.printing-active #printTableBlock th,
+    body.printing-active #printTableBlock td {
+        border: 1px solid #cbd5e1;
+        padding: 5px 8px;
+        text-align: left;
+    }
+
+    body.printing-active #printTableBlock th {
+        background: #eff6ff !important;
+        color: #1e3a8a;
+        font-weight: 700;
+    }
+
+    body.printing-active #printFooterLegend {
+        border-top: 1px solid #cbd5e1;
+        padding-top: 6px;
+        margin-top: 8px;
+        font-size: 10px;
+        color: #4b5563;
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        page-break-inside: avoid;
+    }
+
+    body.printing-active .print-note-box {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 12px;
+        margin-bottom: 10px;
+        background: #ffffff !important;
+        white-space: pre-wrap;
+        page-break-inside: avoid;
+    }
+}
+
 </style>
 </head>
 <body>
@@ -2649,6 +2896,97 @@ body.mobile-mode .about-link-btn {
         <div class="sidebar-section">
             <button class="btn-primary" id="query-btn" onclick="runQuery()" style="width: 100%; padding: 12px; font-size: 14px;">🔍 查詢分析</button>
         </div>
+    </div>
+</div>
+
+<!-- ========== 圖台中間最上方：列印工具列 ========== -->
+<div id="topCenterPrintBar" title="列印目前勘查地圖與分析報表">
+    <button class="primary-print-btn" onclick="openPrintModal()">
+        <span>🖨️</span>
+        <span class="print-btn-text-full">列印報表</span>
+        <span class="print-btn-text-short">列印</span>
+    </button>
+    <button onclick="quickDirectPrint()" title="以預設版面直接列印">
+        <span>⚡</span>
+        <span class="print-btn-text-full">快速列印</span>
+    </button>
+</div>
+
+<!-- ========== 列印設定視窗 ========== -->
+<div id="printModal" class="modal">
+    <div class="modal-content" style="max-width: 540px;">
+        <div class="modal-header">
+            <h2>🖨️ 列印勘查報表設定</h2>
+            <button class="modal-close" onclick="closePrintModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="input-group">
+                <label>報表標題</label>
+                <input type="text" id="printReportTitle" value="區段勘查分析圖">
+            </div>
+
+            <div class="print-option-group">
+                <h4>📐 紙張方向</h4>
+                <div class="print-check-list">
+                    <label class="print-check-item">
+                        <input type="radio" name="printOrientation" value="landscape" checked>
+                        <span>A4 橫式 (適合地圖與表格)</span>
+                    </label>
+                    <label class="print-check-item">
+                        <input type="radio" name="printOrientation" value="portrait">
+                        <span>A4 直式</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="print-option-group">
+                <h4>📋 列印包含項目</h4>
+                <div class="print-check-list">
+                    <label class="print-check-item">
+                        <input type="checkbox" id="printIncludeMap" checked>
+                        <span>🗺️ 目前地圖畫面</span>
+                    </label>
+                    <label class="print-check-item">
+                        <input type="checkbox" id="printIncludeSummary" checked>
+                        <span>📍 勘查座標與面積摘要</span>
+                    </label>
+                    <label class="print-check-item">
+                        <input type="checkbox" id="printIncludeTable" checked>
+                        <span>📊 周邊設施查詢結果表</span>
+                    </label>
+                    <label class="print-check-item">
+                        <input type="checkbox" id="printIncludeLegend" checked>
+                        <span>🏷️ 圖資來源與圖例說明</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label>勘查備註（選填，將顯示於報表中）</label>
+                <input type="text" id="printReportNote" placeholder="例如：116年公告土地現值區段勘查紀錄...">
+            </div>
+
+            <div class="button-group" style="margin-top: 16px; margin-bottom: 0;">
+                <button class="btn-primary" onclick="executePrint()">🖨️ 開始列印 / 另存 PDF</button>
+                <button class="btn-danger" onclick="closePrintModal()">取消</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ========== 列印專用報表骨架 ========== -->
+<div id="printReportContainer">
+    <div id="printHeaderBlock">
+        <h1 id="printHeaderTitleText">區段勘查分析圖</h1>
+        <div class="print-meta-date" id="printHeaderDateText"></div>
+    </div>
+    <div id="printSummaryBlock"></div>
+    <div id="printNoteDisplay" class="print-note-box" style="display: none;"></div>
+    <div id="printMapSlot"></div>
+    <div id="printTableBlock"></div>
+    <div id="printFooterLegend">
+        <span>圖資來源：© OpenStreetMap contributors (ODbL) / © 內政部國土測繪中心 (NLSC) / © 新北市政府</span>
+        <span>製表工具：區段勘查小幫手 v1.1.6</span>
     </div>
 </div>
 
@@ -3245,7 +3583,232 @@ function renderPlanningLayerManager() {
     let plmOffsetX = 0;
     let plmOffsetY = 0;
 
-    document.addEventListener('DOMContentLoaded', () => {
+    
+// =====================================================
+// 🖨️ 圖台中間最上方列印功能模組
+// =====================================================
+let _printMapOriginalParent = null;
+let _printMapOriginalNextSibling = null;
+let _printDynamicPageStyle = null;
+
+function openPrintModal() {
+    const titleInput = document.getElementById('printReportTitle');
+    if (titleInput) {
+        let defaultTitle = '區段勘查分析圖';
+        if (currentPolygonId) {
+            const poly = polygons.find(p => p.id === currentPolygonId);
+            if (poly && poly.name) {
+                defaultTitle = `${poly.name} - 區段勘查分析圖`;
+            }
+        } else if (selectedGeoJSONPolygonInfo && selectedGeoJSONPolygonInfo.layerName) {
+            defaultTitle = `${selectedGeoJSONPolygonInfo.layerName} - 區段勘查分析圖`;
+        }
+        titleInput.value = defaultTitle;
+    }
+    document.getElementById('printModal').classList.add('show');
+}
+
+function closePrintModal() {
+    document.getElementById('printModal').classList.remove('show');
+}
+
+function quickDirectPrint() {
+    openPrintModal();
+    executePrint();
+}
+
+function buildPrintSummaryHtml() {
+    const lat = parseFloat(latInput.value);
+    const lon = parseFloat(lonInput.value);
+    const radius = radiusInput.value || '1000';
+    const coordText = (!isNaN(lat) && !isNaN(lon))
+        ? `${lat.toFixed(6)}, ${lon.toFixed(6)}`
+        : '未設定';
+
+    let zoneText = '單點半徑查詢';
+    let areaText = '—';
+
+    if (currentPolygonId) {
+        const poly = polygons.find(p => p.id === currentPolygonId);
+        if (poly) {
+            zoneText = escapeHtml(poly.name);
+            let coords = poly.points.map(p => [p[1], p[0]]);
+            if (coords.length > 0 &&
+                (coords[0][0] !== coords[coords.length - 1][0] ||
+                 coords[0][1] !== coords[coords.length - 1][1])) {
+                coords.push([poly.points[0][1], poly.points[0][0]]);
+            }
+            if (coords.length >= 4) {
+                try {
+                    const m2 = turf.area(turf.polygon([coords]));
+                    const ha = (m2 / 10000).toFixed(4);
+                    areaText = `${Math.round(m2).toLocaleString('zh-TW')} m² (${ha} ha)`;
+                } catch (e) {}
+            }
+        }
+    } else if (selectedGeoJSONPolygonInfo) {
+        zoneText = `匯入圖層：${escapeHtml(selectedGeoJSONPolygonInfo.layerName)}`;
+    }
+
+    return `
+        <div><strong>勘查中心 (WGS84)：</strong>${coordText}</div>
+        <div><strong>查詢半徑：</strong>${escapeHtml(String(radius))} m</div>
+        <div><strong>勘查範圍：</strong>${zoneText}</div>
+        <div><strong>範圍面積：</strong>${areaText}</div>
+        <div><strong>檢索設施數：</strong>${results.length} 筆</div>
+        <div><strong>地圖縮放層級：</strong>Zoom ${map.getZoom()}</div>
+    `;
+}
+
+function buildPrintTableHtml() {
+    if (!results || results.length === 0) {
+        return '<h3>📊 周邊設施查詢結果</h3><p style="font-size:12px;color:#6b7280;">（本次列印尚未執行周邊設施查詢或無符合條件之設施）</p>';
+    }
+
+    const rowsHtml = results.map((item, idx) => {
+        const straightText = item.在範圍內
+            ? '位於區段範圍內'
+            : (item.直線距離顯示 === '未勾選' ? '未勾選' : `${item.直線距離顯示} m`);
+        const routeText = item.在範圍內 ? '位於區段範圍內' : item.路線距離;
+        const walkText = item.在範圍內 ? '位於區段範圍內' : item.步行距離;
+
+        return `
+            <tr>
+                <td style="text-align:center;">${idx + 1}</td>
+                <td>${escapeHtml(item.名稱)}</td>
+                <td>${escapeHtml(item.類型)}</td>
+                <td>${escapeHtml(String(straightText))}</td>
+                <td>${escapeHtml(String(routeText))}</td>
+                <td>${escapeHtml(String(walkText))}</td>
+            </tr>
+        `;
+    }).join('');
+
+    return `
+        <h3>📊 周邊設施查詢結果（共 ${results.length} 筆）</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:42px;text-align:center;">序號</th>
+                    <th>設施名稱</th>
+                    <th style="width:110px;">設施類型</th>
+                    <th style="width:110px;">直線距離</th>
+                    <th style="width:115px;">路線距離</th>
+                    <th style="width:115px;">步行距離</th>
+                </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+        </table>
+    `;
+}
+
+function executePrint() {
+    const titleVal = (document.getElementById('printReportTitle')?.value || '').trim() || '區段勘查分析圖';
+    const noteVal = (document.getElementById('printReportNote')?.value || '').trim();
+    const orientation = document.querySelector('input[name="printOrientation"]:checked')?.value || 'landscape';
+    const includeMap = document.getElementById('printIncludeMap')?.checked ?? true;
+    const includeSummary = document.getElementById('printIncludeSummary')?.checked ?? true;
+    const includeTable = document.getElementById('printIncludeTable')?.checked ?? true;
+    const includeLegend = document.getElementById('printIncludeLegend')?.checked ?? true;
+
+    closePrintModal();
+
+    // 動態設定紙張方向
+    if (_printDynamicPageStyle) {
+        _printDynamicPageStyle.remove();
+    }
+    _printDynamicPageStyle = document.createElement('style');
+    _printDynamicPageStyle.innerHTML = `@media print { @page { size: A4 ${orientation}; margin: 10mm; } }`;
+    document.head.appendChild(_printDynamicPageStyle);
+
+    // 填入報表標題與時間
+    document.getElementById('printHeaderTitleText').textContent = titleVal;
+    document.getElementById('printHeaderDateText').textContent =
+        `製表時間：${new Date().toLocaleString('zh-TW', { hour12: false })}`;
+
+    // 摘要區塊
+    const summaryEl = document.getElementById('printSummaryBlock');
+    if (includeSummary) {
+        summaryEl.innerHTML = buildPrintSummaryHtml();
+        summaryEl.style.display = 'grid';
+    } else {
+        summaryEl.style.display = 'none';
+    }
+
+    // 備註區塊
+    const noteEl = document.getElementById('printNoteDisplay');
+    if (noteVal) {
+        noteEl.textContent = `備註：${noteVal}`;
+        noteEl.style.display = 'block';
+    } else {
+        noteEl.style.display = 'none';
+    }
+
+    // 表格區塊
+    const tableEl = document.getElementById('printTableBlock');
+    if (includeTable) {
+        tableEl.innerHTML = buildPrintTableHtml();
+        tableEl.style.display = 'block';
+    } else {
+        tableEl.style.display = 'none';
+    }
+
+    // 圖例頁尾
+    const footerEl = document.getElementById('printFooterLegend');
+    footerEl.style.display = includeLegend ? 'flex' : 'none';
+
+    // 暫時將 #map 移入列印報表容器內
+    const mapEl = document.getElementById('map');
+    const mapSlot = document.getElementById('printMapSlot');
+    if (mapEl && mapSlot && !_printMapOriginalParent) {
+        _printMapOriginalParent = mapEl.parentNode;
+        _printMapOriginalNextSibling = mapEl.nextSibling;
+        mapSlot.appendChild(mapEl);
+    }
+
+    document.body.classList.add('printing-active');
+    if (!includeMap) {
+        document.body.classList.add('print-hide-map');
+    } else {
+        document.body.classList.remove('print-hide-map');
+    }
+
+    // 重新計算 Leaflet 地圖尺寸並等待圖磚對齊後列印
+    if (includeMap && typeof map !== 'undefined') {
+        map.invalidateSize({ animate: false });
+    }
+
+    setTimeout(() => {
+        window.print();
+    }, 350);
+}
+
+function cleanupAfterPrint() {
+    if (!document.body.classList.contains('printing-active')) return;
+
+    document.body.classList.remove('printing-active', 'print-hide-map');
+
+    const mapEl = document.getElementById('map');
+    if (mapEl && _printMapOriginalParent) {
+        if (_printMapOriginalNextSibling) {
+            _printMapOriginalParent.insertBefore(mapEl, _printMapOriginalNextSibling);
+        } else {
+            _printMapOriginalParent.appendChild(mapEl);
+        }
+        _printMapOriginalParent = null;
+        _printMapOriginalNextSibling = null;
+    }
+
+    if (typeof map !== 'undefined') {
+        setTimeout(() => {
+            map.invalidateSize({ animate: false });
+        }, 150);
+    }
+}
+
+window.addEventListener('afterprint', cleanupAfterPrint);
+
+document.addEventListener('DOMContentLoaded', () => {
         const header = document.getElementById('planningLayerManagerHeader');
         const modal = document.getElementById('planningLayerManagerModal');
         if (!header || !modal) return;
@@ -3405,9 +3968,13 @@ function closeAboutModal() {
 }
 
 window.onclick = function(event) {
-    const modal = document.getElementById('aboutModal');
-    if (event.target === modal) {
-        modal.classList.remove('show');
+    const aboutModal = document.getElementById('aboutModal');
+    const printModal = document.getElementById('printModal');
+    if (event.target === aboutModal) {
+        aboutModal.classList.remove('show');
+    }
+    if (event.target === printModal) {
+        printModal.classList.remove('show');
     }
 }
 
