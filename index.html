@@ -5816,7 +5816,11 @@ locationMarker = L.marker([lat, lon], {
 
 function clearRoute() {
     if (routeLayer) { 
-        map.removeControl(routeLayer); // ✨ 改用 removeControl 移除路線控制器
+        if (routeLayer._isWalkPolyline) {
+            map.removeLayer(routeLayer.layer);
+        } else {
+            map.removeControl(routeLayer);
+        }
         routeLayer = null; 
     }
     routeInfo.innerText = '尚未計算';
@@ -6634,12 +6638,249 @@ async function getRouteDistance(to, straightDist, isJunction = false, isInZone =
     }
 }
 
+// ========== 步行距離：沿著道路網規劃計算（雙向通行，不區分單行道） ==========
+const walkRoadGraphCache = new Map();
+
+async function getWalkDistance(to, straightDist, isInZone = false) {
+    if (isInZone) return { value: 0, isFallback: false, msg: "" };
+    if (!origin) return null;
+
+    const cacheKey = `${origin[0].toFixed(5)},${origin[1].toFixed(5)}`;
+    const minLat = Math.min(origin[0], to[0]);
+    const maxLat = Math.max(origin[0], to[0]);
+    const minLon = Math.min(origin[1], to[1]);
+    const maxLon = Math.max(origin[1], to[1]);
+    const padDeg = Math.max(0.012, (straightDist / 111000) * 0.6 + 0.005);
+
+    const bbox = [
+        minLat - padDeg,
+        minLon - padDeg,
+        maxLat + padDeg,
+        maxLon + padDeg
+    ];
+
+    function buildUndirectedRoadGraph(elements) {
+        const nodes = new Map();
+        const ways = [];
+        const allowedHighways = new Set([
+            'trunk', 'trunk_link', 'primary', 'primary_link',
+            'secondary', 'secondary_link', 'tertiary', 'tertiary_link',
+            'unclassified', 'residential', 'living_street', 'service',
+            'pedestrian', 'footway', 'path', 'steps', 'cycleway', 'track', 'road'
+        ]);
+
+        for (const el of elements) {
+            if (el.type === 'node' && Number.isFinite(el.lat) && Number.isFinite(el.lon)) {
+                nodes.set(el.id, [el.lat, el.lon]);
+            } else if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 2) {
+                const hw = String(el.tags?.highway || '').toLowerCase();
+                if (!allowedHighways.has(hw)) continue;
+                if (el.tags?.foot === 'no' || el.tags?.access === 'private') continue;
+                ways.push(el);
+            }
+        }
+
+        // 建立無向圖（雙向皆可通行，完全忽略 oneway 單行道限制）
+        const adj = new Map();
+        const usedNodeIds = new Set();
+
+        function addUndirectedEdge(u, v, w) {
+            if (!adj.has(u)) adj.set(u, []);
+            if (!adj.has(v)) adj.set(v, []);
+            adj.get(u).push({ to: v, weight: w });
+            adj.get(v).push({ to: u, weight: w });
+            usedNodeIds.add(u);
+            usedNodeIds.add(v);
+        }
+
+        for (const way of ways) {
+            for (let i = 1; i < way.nodes.length; i++) {
+                const u = way.nodes[i - 1];
+                const v = way.nodes[i];
+                const c1 = nodes.get(u);
+                const c2 = nodes.get(v);
+                if (!c1 || !c2) continue;
+                const d = haversine(c1[0], c1[1], c2[0], c2[1]);
+                addUndirectedEdge(u, v, d);
+            }
+        }
+
+        return { nodes, adj, usedNodeIds };
+    }
+
+    function findNearestRoadNode(graph, targetLat, targetLon) {
+        let bestId = null;
+        let bestDist = Infinity;
+        for (const nid of graph.usedNodeIds) {
+            const coord = graph.nodes.get(nid);
+            if (!coord) continue;
+            const d = haversine(targetLat, targetLon, coord[0], coord[1]);
+            if (d < bestDist) {
+                bestDist = d;
+                bestId = nid;
+            }
+        }
+        return { nodeId: bestId, snapDist: bestDist };
+    }
+
+    function shortestPathUndirected(graph, startId, endId) {
+        if (startId === endId) return { distance: 0, pathNodes: [startId] };
+        const dist = new Map();
+        const prev = new Map();
+        const visited = new Set();
+
+        // 簡易 Min-Heap 優先佇列
+        const heap = [[0, startId]];
+        dist.set(startId, 0);
+
+        function pushHeap(item) {
+            heap.push(item);
+            let i = heap.length - 1;
+            while (i > 0) {
+                const p = (i - 1) >> 1;
+                if (heap[p][0] <= heap[i][0]) break;
+                [heap[p], heap[i]] = [heap[i], heap[p]];
+                i = p;
+            }
+        }
+
+        function popHeap() {
+            if (heap.length === 0) return null;
+            const top = heap[0];
+            const last = heap.pop();
+            if (heap.length > 0) {
+                heap[0] = last;
+                let i = 0;
+                while (true) {
+                    let l = (i << 1) + 1;
+                    let r = l + 1;
+                    let smallest = i;
+                    if (l < heap.length && heap[l][0] < heap[smallest][0]) smallest = l;
+                    if (r < heap.length && heap[r][0] < heap[smallest][0]) smallest = r;
+                    if (smallest === i) break;
+                    [heap[i], heap[smallest]] = [heap[smallest], heap[i]];
+                    i = smallest;
+                }
+            }
+            return top;
+        }
+
+        while (heap.length > 0) {
+            const top = popHeap();
+            if (!top) break;
+            const [d, u] = top;
+            if (visited.has(u)) continue;
+            visited.add(u);
+            if (u === endId) {
+                const pathNodes = [];
+                let cur = endId;
+                while (cur !== undefined) {
+                    pathNodes.push(cur);
+                    cur = prev.get(cur);
+                }
+                pathNodes.reverse();
+                return { distance: d, pathNodes };
+            }
+            const neighbors = graph.adj.get(u) || [];
+            for (const edge of neighbors) {
+                if (visited.has(edge.to)) continue;
+                const nd = d + edge.weight;
+                if (nd < (dist.get(edge.to) ?? Infinity)) {
+                    dist.set(edge.to, nd);
+                    prev.set(edge.to, u);
+                    pushHeap([nd, edge.to]);
+                }
+            }
+        }
+        return null;
+    }
+
+    try {
+        let cached = walkRoadGraphCache.get(cacheKey);
+        const needsFetch = !cached ||
+            bbox[0] < cached.bbox[0] || bbox[1] < cached.bbox[1] ||
+            bbox[2] > cached.bbox[2] || bbox[3] > cached.bbox[3];
+
+        if (needsFetch) {
+            const mergedBbox = cached ? [
+                Math.min(bbox[0], cached.bbox[0]),
+                Math.min(bbox[1], cached.bbox[1]),
+                Math.max(bbox[2], cached.bbox[2]),
+                Math.max(bbox[3], cached.bbox[3])
+            ] : bbox;
+
+            const overpassQuery = `[out:json][timeout:25];(way["highway"](${mergedBbox[0]},${mergedBbox[1]},${mergedBbox[2]},${mergedBbox[3]}););out body;>;out skel qt;`;
+            const servers = [
+                "https://overpass-api.de/api/interpreter",
+                "https://overpass.kumi.systems/api/interpreter"
+            ];
+            let elements = null;
+            for (const srv of servers) {
+                try {
+                    const res = await fetch(srv, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                        body: "data=" + encodeURIComponent(overpassQuery)
+                    });
+                    if (res.ok) {
+                        const json = await res.json();
+                        if (Array.isArray(json?.elements)) {
+                            elements = json.elements;
+                            break;
+                        }
+                    }
+                } catch (e) {
+                    console.warn("Overpass 步行路網查詢失敗:", srv, e);
+                }
+            }
+
+            if (elements) {
+                const graph = buildUndirectedRoadGraph(elements);
+                cached = { bbox: mergedBbox, graph };
+                walkRoadGraphCache.set(cacheKey, cached);
+            }
+        }
+
+        if (cached && cached.graph && cached.graph.usedNodeIds.size > 0) {
+            const startSnap = findNearestRoadNode(cached.graph, origin[0], origin[1]);
+            const endSnap = findNearestRoadNode(cached.graph, to[0], to[1]);
+
+            if (startSnap.nodeId != null && endSnap.nodeId != null) {
+                const pathRes = shortestPathUndirected(cached.graph, startSnap.nodeId, endSnap.nodeId);
+                if (pathRes) {
+                    const coords = pathRes.pathNodes
+                        .map(nid => cached.graph.nodes.get(nid))
+                        .filter(Boolean);
+                    const totalWalkDist = Math.round(pathRes.distance + startSnap.snapDist + endSnap.snapDist);
+                    return {
+                        value: totalWalkDist,
+                        isFallback: false,
+                        msg: "",
+                        coords: [origin, ...coords, to]
+                    };
+                }
+            }
+        }
+
+        // 若路網不連通或查詢逾時，退回 OSRM 查詢備援
+        const fallback = await getRouteDistance(to, straightDist, false, false, 'driving');
+        return fallback ? { ...fallback, msg: fallback.msg || " (道路備援)" } : { value: straightDist, isFallback: true, msg: " (直線)" };
+    } catch (err) {
+        console.error("步行道路規劃計算錯誤:", err);
+        return { value: straightDist, isFallback: true, msg: " (直線)" };
+    }
+}
+
 async function drawRoute(to, item) {
     try {
         if (!origin) return;
         
         if (routeLayer) {
-            map.removeControl(routeLayer);
+            if (routeLayer._isWalkPolyline) {
+                map.removeLayer(routeLayer.layer);
+            } else {
+                map.removeControl(routeLayer);
+            }
             routeLayer = null;
         }
 
@@ -6651,11 +6892,39 @@ async function drawRoute(to, item) {
 
         const modes = getSelectedDistanceModes();
         const useWalkProfile = !modes.route && modes.walk;
-        const profile = useWalkProfile ? 'foot' : 'driving';
-        const modeLabel = useWalkProfile ? '步行路線' : '路線距離';
+
+        if (useWalkProfile) {
+            routeInfo.innerText = "步行路線規劃中（不限單行道）...";
+            routeCard.classList.remove('hidden');
+            const walkRes = await getWalkDistance(to, item.距離, item.在範圍內);
+            if (walkRes && walkRes.coords && walkRes.coords.length >= 2) {
+                const poly = L.polyline(walkRes.coords, {
+                    color: "#0ea5e9",
+                    weight: 6,
+                    opacity: 0.85,
+                    dashArray: "8, 6"
+                }).addTo(map);
+                routeLayer = {
+                    _isWalkPolyline: true,
+                    layer: poly,
+                    onRemove: function() { map.removeLayer(poly); }
+                };
+                // 兼容 clearRoute / drawRoute 的 map.removeControl
+                routeLayer.remove = function() { map.removeLayer(poly); };
+                routeInfo.innerText = `步行 ${walkRes.value} m（雙向道路）`;
+                item.步行距離數值 = walkRes.value;
+                item.步行距離 = walkRes.value + " m" + (walkRes.msg || "");
+                const walkCell = document.getElementById(`walk-${item.id}`);
+                if (walkCell) walkCell.innerText = item.步行距離;
+                return;
+            }
+        }
+
+        const profile = 'driving';
+        const modeLabel = '路線距離';
 
         let isJunction = item.原始類型 === "motorway_junction" || item.原始類型 === "ramp";
-        const lineColor = useWalkProfile ? "#0ea5e9" : (isJunction ? "#059669" : "#3b82f6");
+        const lineColor = isJunction ? "#059669" : "#3b82f6";
 
         routeInfo.innerText = `${modeLabel}規劃中（可拖曳路線微調）...`;
         routeCard.classList.remove('hidden');
@@ -7362,7 +7631,7 @@ parts.push(`
                 }
 
                 if (calcModes.walk) {
-                    const walkRes = await getRouteDistance(item.座標, item.距離, item.類型 === "交流道入口", item.在範圍內, 'foot');
+                    const walkRes = await getWalkDistance(item.座標, item.距離, item.在範圍內);
                     if (walkRes) {
                         item.步行距離 = walkRes.value + " m" + walkRes.msg;
                         item.步行距離數值 = walkRes.value;
