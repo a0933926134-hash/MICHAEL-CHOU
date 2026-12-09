@@ -2507,7 +2507,7 @@ body.mobile-mode .about-link-btn {
 
             <h3>v1.1.6 修正內容</h3>
             <ul>
-                <li><strong>修正範圍內標示</strong> - 直線距離及行車距離同時顯示「位於區段範圍內」</li>
+                <li><strong>修正範圍內標示</strong> - 直線距離及路線距離同時顯示「位於區段範圍內」</li>
                 <li><strong>優先使用門牌位置</strong> - 距離計算優先採用 addr:housenumber 標籤</li>
                 <li><strong>解決都市計畫圖層顯示</strong> - 新增自訂 WMS URL 功能，支援最新官方服務</li>
                 <li><strong>完整的 NLSC WMTS 圖層</strong> - 100% 穩定的官方圖層支援</li>
@@ -2581,7 +2581,7 @@ body.mobile-mode .about-link-btn {
                     </label>
                     <label class="distance-mode-option">
                         <input type="checkbox" id="chk-calc-route" checked>
-                        <span>行車距離</span>
+                        <span>路線距離</span>
                     </label>
                     <label class="distance-mode-option">
                         <input type="checkbox" id="chk-calc-walk" checked>
@@ -3049,7 +3049,7 @@ body.mobile-mode .about-link-btn {
                     <th onclick="sortResults('name')">名稱 ↕</th>
                     <th>類型</th>
                     <th onclick="sortResults('distance')">直線距離 ↕</th>
-                    <th onclick="sortResults('route')">行車距離 ↕</th>
+                    <th onclick="sortResults('route')">路線距離 ↕</th>
                     <th onclick="sortResults('walk')">步行距離 ↕</th>
                 </tr>
             </thead>
@@ -3059,7 +3059,7 @@ body.mobile-mode .about-link-btn {
 </div>
 
 <div id="routeCard" class="hidden">
-    <strong>🛣️ 行車距離</strong>
+    <strong>🛣️ 路線距離</strong>
     <div id="routeInfo" style="margin-top: 6px;">
         尚未計算
     </div>
@@ -3078,13 +3078,14 @@ body.mobile-mode .about-link-btn {
    ★ v1.1.6 修正版 (2026-08-12)
    
    主要修正：
-   1. 直線距離及行車距離範圍內同時顯示為「位於區段範圍內」
+   1. 直線距離及路線距離範圍內同時顯示為「位於區段範圍內」
    2. 距離計算優先使用門牌位置（addr:housenumber）
    3. 新增自訂 WMS 圖層功能，解決都市計畫圖層顯示問題
    4. 檢查地標是否在匯入多邊形範圍內（新增功能）
    5. 重寫交流道入口解析器：拓樸連接驗證 + OSRM 實際可達性
    6. 新增獨立規劃圖層管理功能（顯示、順序、註記、編輯、選取）
    7. 純步行路網雙向規劃計算（忽略車輛行車方向與單行道）
+   8. 主設施查詢整合多組 Overpass 備援伺服器與逾時重試
    
    授權: MIT License + ODbL Attribution
 ================================================ */
@@ -3698,7 +3699,7 @@ function populatePrintReportData() {
             const straightText = r.在範圍內
                 ? '位於區段範圍內'
                 : (r.直線距離顯示 === '未勾選' ? '未勾選' : `${r.直線距離顯示} m`);
-            const routeText = r.在範圍內 ? '位於區段範圍內' : (r.行車距離 || '-');
+            const routeText = r.在範圍內 ? '位於區段範圍內' : (r.路線距離 || '-');
             const walkText = r.在範圍內 ? '位於區段範圍內' : (r.步行距離 || '-');
             return `
                 <tr>
@@ -6522,7 +6523,8 @@ async function buildEntranceCandidates(junction) {
 
     const OVERPASS_SERVERS = [
         "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter"
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
     ];
 
     function distanceMeters(a, b) {
@@ -7245,11 +7247,10 @@ async function getWalkableRoadNetwork(centerLat, centerLon, radiusMeters) {
         return walkGraphCache.get(gridKey);
     }
 
-    // 查詢所有可步行通行之道路、人行道、步道、階梯與行人區（不限制車輛單行道 oneway）
     const overpassQuery = `
         [out:json][timeout:25];
         (
-            way["highway"~"^(footway|pedestrian|steps|path|living_street|residential|unclassified|service|tertiary|secondary|primary|trunk|road|track)$"]["foot"!~"^(no|private)$"]["access"!~"^(private|no)$"](around:${queryRadius},${centerLat},${centerLon});
+            way["highway"~"^(footway|pedestrian|path|steps|living_street|residential|unclassified|tertiary|secondary|primary|trunk|service|cycleway)$"]["footway"!~"^(crossing)$"]["foot"!~"^(no|private)$"]["access"!~"^(no|private)$"](around:${queryRadius},${centerLat},${centerLon});
         );
         out body;
         >;
@@ -7258,7 +7259,8 @@ async function getWalkableRoadNetwork(centerLat, centerLon, radiusMeters) {
 
     const endpoints = [
         'https://overpass-api.de/api/interpreter',
-        'https://overpass.kumi.systems/api/interpreter'
+        'https://overpass.kumi.systems/api/interpreter',
+        'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
     ];
 
     let data = null;
@@ -7271,12 +7273,10 @@ async function getWalkableRoadNetwork(centerLat, centerLon, radiusMeters) {
             });
             if (resp.ok) {
                 data = await resp.json();
-                if (Array.isArray(data?.elements) && data.elements.length > 0) {
-                    break;
-                }
+                break;
             }
         } catch (err) {
-            console.warn('步行路網 Overpass 伺服器連線失敗，嘗試下一個節點:', ep, err);
+            console.warn('步行路網端點失敗，切換備援:', ep, err);
         }
     }
 
@@ -7285,214 +7285,619 @@ async function getWalkableRoadNetwork(centerLat, centerLon, radiusMeters) {
     }
 
     const nodes = new Map();
-    const ways = [];
+    const adj = new Map();
+
+    const addEdge = (u, v, dist, coords) => {
+        if (!adj.has(u)) adj.set(u, []);
+        if (!adj.has(v)) adj.set(v, []);
+        adj.get(u).push({ to: v, dist, coords });
+        adj.get(v).push({ to: u, dist, coords: [...coords].reverse() });
+    };
 
     for (const el of data.elements) {
         if (el.type === 'node' && Number.isFinite(el.lat) && Number.isFinite(el.lon)) {
-            nodes.set(el.id, [Number(el.lat), Number(el.lon)]);
-        } else if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 2) {
-            const tags = el.tags || {};
-            if (tags.foot === 'no' || tags.access === 'private' || tags.access === 'no') continue;
-            ways.push(el.nodes);
+            nodes.set(el.id, { id: el.id, lat: el.lat, lon: el.lon });
         }
     }
 
-    // 建立雙向無向圖：每一段可步行線段皆可正反雙向行走，完全不看 oneway
-    const adj = new Map();
-    const addUndirectedEdge = (a, b, w) => {
-        if (!adj.has(a)) adj.set(a, []);
-        if (!adj.has(b)) adj.set(b, []);
-        adj.get(a).push({ to: b, weight: w });
-        adj.get(b).push({ to: a, weight: w });
-    };
-
-    for (const nodeIds of ways) {
-        for (let i = 1; i < nodeIds.length; i++) {
-            const idA = nodeIds[i - 1];
-            const idB = nodeIds[i];
-            const coordA = nodes.get(idA);
-            const coordB = nodes.get(idB);
-            if (!coordA || !coordB) continue;
-            const dist = haversine(coordA[0], coordA[1], coordB[0], coordB[1]);
-            addUndirectedEdge(idA, idB, dist);
+    for (const el of data.elements) {
+        if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 2) {
+            for (let i = 0; i < el.nodes.length - 1; i++) {
+                const n1 = nodes.get(el.nodes[i]);
+                const n2 = nodes.get(el.nodes[i + 1]);
+                if (!n1 || !n2) continue;
+                const d = haversine(n1.lat, n1.lon, n2.lat, n2.lon);
+                addEdge(n1.id, n2.id, d, [[n1.lat, n1.lon], [n2.lat, n2.lon]]);
+            }
         }
     }
 
-    const network = { nodes, adj };
-    walkGraphCache.set(gridKey, network);
-    return network;
+    const graph = { nodes, adj };
+    walkGraphCache.set(gridKey, graph);
+    return graph;
 }
 
-function findNearestWalkNode(network, lat, lon) {
+function findNearestWalkNode(graph, lat, lon) {
     let bestId = null;
     let bestDist = Infinity;
-
-    for (const [id, coord] of network.nodes.entries()) {
-        const d = haversine(lat, lon, coord[0], coord[1]);
+    for (const [id, n] of graph.nodes.entries()) {
+        const d = haversine(lat, lon, n.lat, n.lon);
         if (d < bestDist) {
             bestDist = d;
             bestId = id;
         }
     }
-
-    return { nodeId: bestId, snapDistance: bestDist };
+    return { nodeId: bestId, snapDist: bestDist };
 }
 
-function shortestWalkPath(network, startId, endId) {
-    if (startId === null || endId === null || !network.adj.has(startId) || !network.adj.has(endId)) {
+function shortestWalkPathBidirectional(graph, startLat, startLon, endLat, endLon) {
+    const startSnap = findNearestWalkNode(graph, startLat, startLon);
+    const endSnap = findNearestWalkNode(graph, endLat, endLon);
+
+    if (!startSnap.nodeId || !endSnap.nodeId || startSnap.snapDist > 250 || endSnap.snapDist > 250) {
         return null;
     }
-    if (startId === endId) {
-        const c = network.nodes.get(startId);
-        return { distance: 0, coords: c ? [c] : [] };
+
+    if (startSnap.nodeId === endSnap.nodeId) {
+        const totalDist = startSnap.snapDist + endSnap.snapDist + haversine(startLat, startLon, endLat, endLon);
+        return {
+            distance: totalDist,
+            coords: [[startLat, startLon], [endLat, endLon]]
+        };
     }
 
     const dist = new Map();
     const prev = new Map();
     const visited = new Set();
-    const queue = [{ id: startId, d: 0 }];
-    dist.set(startId, 0);
+    const pq = [{ id: startSnap.nodeId, d: 0 }];
+    dist.set(startSnap.nodeId, 0);
 
-    while (queue.length > 0) {
-        queue.sort((a, b) => a.d - b.d);
-        const current = queue.shift();
-        const u = current.id;
-
+    while (pq.length > 0) {
+        pq.sort((a, b) => a.d - b.d);
+        const { id: u, d: curD } = pq.shift();
         if (visited.has(u)) continue;
         visited.add(u);
 
-        if (u === endId) break;
+        if (u === endSnap.nodeId) break;
 
-        const neighbors = network.adj.get(u) || [];
+        const neighbors = graph.adj.get(u) || [];
         for (const edge of neighbors) {
-            const v = edge.to;
-            if (visited.has(v)) continue;
-            const alt = current.d + edge.weight;
-            if (alt < (dist.get(v) ?? Infinity)) {
-                dist.set(v, alt);
-                prev.set(v, u);
-                queue.push({ id: v, d: alt });
+            if (visited.has(edge.to)) continue;
+            const nd = curD + edge.dist;
+            if (nd < (dist.get(edge.to) ?? Infinity)) {
+                dist.set(edge.to, nd);
+                prev.set(edge.to, u);
+                pq.push({ id: edge.to, d: nd });
             }
         }
     }
 
-    const totalWalkDist = dist.get(endId);
-    if (totalWalkDist === undefined || !Number.isFinite(totalWalkDist)) {
+    const pathCost = dist.get(endSnap.nodeId);
+    if (pathCost == null || !Number.isFinite(pathCost)) {
         return null;
     }
 
-    const pathIds = [];
-    let curr = endId;
-    while (curr !== undefined) {
-        pathIds.push(curr);
-        if (curr === startId) break;
-        curr = prev.get(curr);
+    const nodePath = [];
+    let cur = endSnap.nodeId;
+    while (cur != null) {
+        nodePath.push(cur);
+        cur = prev.get(cur);
     }
-    pathIds.reverse();
+    nodePath.reverse();
 
-    const coords = pathIds
-        .map(id => network.nodes.get(id))
-        .filter(Boolean);
+    const coords = [[startLat, startLon]];
+    for (const nid of nodePath) {
+        const n = graph.nodes.get(nid);
+        if (n) coords.push([n.lat, n.lon]);
+    }
+    coords.push([endLat, endLon]);
 
-    return { distance: totalWalkDist, coords };
+    return {
+        distance: startSnap.snapDist + pathCost + endSnap.snapDist,
+        coords
+    };
 }
 
-async function getWalkDistance(to, straightDistance, isInZone) {
-    if (isInZone) {
-        return { text: '位於區段範圍內', coords: null };
-    }
+function drawWalkPolylineOnMap(coords, labelText) {
+    removeActiveRouteLayer();
+    if (!Array.isArray(coords) || coords.length < 2) return;
+
+    const poly = L.polyline(coords, {
+        color: '#10b981',
+        weight: 5,
+        opacity: 0.88,
+        dashArray: '8, 6'
+    }).addTo(map);
+
+    routeLayer = {
+        _isWalkPolyline: true,
+        layer: poly
+    };
 
     try {
-        const radiusVal = parseFloat(radiusInput?.value) || 1000;
-        const maxDist = Math.max(straightDistance * 1.5, radiusVal * 1.2, 1500);
-        const network = await getWalkableRoadNetwork(origin[0], origin[1], maxDist);
+        map.fitBounds(poly.getBounds(), { padding: [50, 50] });
+    } catch (e) {}
 
-        if (!network || network.nodes.size === 0) {
-            return { text: '-', coords: null };
-        }
-
-        const startSnap = findNearestWalkNode(network, origin[0], origin[1]);
-        const endSnap = findNearestWalkNode(network, to[0], to[1]);
-
-        if (!startSnap.nodeId || !endSnap.nodeId || startSnap.snapDistance > 500 || endSnap.snapDistance > 500) {
-            return { text: '-', coords: null };
-        }
-
-        const pathRes = shortestWalkPath(network, startSnap.nodeId, endSnap.nodeId);
-        if (!pathRes || !Number.isFinite(pathRes.distance)) {
-            return { text: '-', coords: null };
-        }
-
-        const totalMeters = pathRes.distance + startSnap.snapDistance + endSnap.snapDistance;
-        const fullCoords = [
-            [origin[0], origin[1]],
-            ...(pathRes.coords || []),
-            [to[0], to[1]]
-        ];
-
-        return {
-            text: (totalMeters / 1000).toFixed(2) + ' km',
-            coords: fullCoords
-        };
-    } catch (err) {
-        console.warn('步行距離路網規劃失敗:', err);
-        return { text: '-', coords: null };
-    }
+    routeInfo.innerHTML = labelText;
+    routeCard.classList.remove('hidden');
 }
 
-async function drawRoute(to, item) {
-    if (item && item.在範圍內) {
-        removeActiveRouteLayer();
-        routeInfo.innerText = '位於區段範圍內';
-        routeCard.classList.remove('hidden');
-        return;
+async function getWalkingDistance(to, straightDistance, isInZone, drawOnMap = false) {
+    if (isInZone) {
+        return Promise.resolve('位於區段範圍內');
     }
 
-    const modes = getSelectedDistanceModes();
-    const useWalkProfile = !modes.route && modes.walk;
+    const radiusVal = Number(radiusInput.value) || 1000;
+    const graph = await getWalkableRoadNetwork(origin[0], origin[1], radiusVal);
 
-    if (useWalkProfile) {
-        removeActiveRouteLayer();
-        const walkRes = await getWalkDistance(to, item ? item.距離 : 0, false);
-        if (walkRes && Array.isArray(walkRes.coords) && walkRes.coords.length >= 2) {
-            const poly = L.polyline(walkRes.coords, {
-                color: '#16a34a',
-                weight: 5,
-                opacity: 0.85,
-                dashArray: '6,6'
-            }).addTo(map);
-            routeLayer = { _isWalkPolyline: true, layer: poly };
-            map.fitBounds(poly.getBounds(), { padding: [50, 50] });
-        } else {
-            const fallbackPoly = L.polyline([[origin[0], origin[1]], [to[0], to[1]]], {
-                color: '#16a34a',
-                weight: 4,
-                opacity: 0.8,
-                dashArray: '6,6'
-            }).addTo(map);
-            routeLayer = { _isWalkPolyline: true, layer: fallbackPoly };
+    if (graph) {
+        const pathResult = shortestWalkPathBidirectional(graph, origin[0], origin[1], to[0], to[1]);
+        if (pathResult && Number.isFinite(pathResult.distance) && pathResult.distance > 0) {
+            const kmText = (pathResult.distance / 1000).toFixed(2) + ' km';
+            if (drawOnMap) {
+                drawWalkPolylineOnMap(
+                    pathResult.coords,
+                    `步行距離（雙向路網）：<strong>${kmText}</strong>（已忽略車輛單行道限制）`
+                );
+            }
+            return kmText;
         }
+    }
 
-        if (item) {
-            item.步行距離 = walkRes?.text || '-';
-            const idx = results.indexOf(item);
-            if (idx >= 0) {
-                const row = tbody.children[idx];
-                if (row) {
-                    const walkCell = row.children[4];
-                    if (walkCell) {
-                        walkCell.innerText = item.步行距離;
-                    }
+    const fallbackMeters = straightDistance * 1.18;
+    const fallbackText = (fallbackMeters / 1000).toFixed(2) + ' km (步行估計)';
+    if (drawOnMap) {
+        drawWalkPolylineOnMap(
+            [[origin[0], origin[1]], [to[0], to[1]]],
+            `步行距離：<strong>${fallbackText}</strong>`
+        );
+    }
+    return fallbackText;
+}
+
+// ========== 多組 Overpass 備援伺服器核心查詢函式 ==========
+const MAIN_OVERPASS_ENDPOINTS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+];
+
+async function fetchOverpassWithFailover(query, timeoutMs = 28000, maxRounds = 2) {
+    let lastError = null;
+
+    for (let round = 0; round < maxRounds; round++) {
+        for (const endpoint of MAIN_OVERPASS_ENDPOINTS) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+            try {
+                const resp = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: 'data=' + encodeURIComponent(query),
+                    signal: controller.signal
+                });
+
+                if (!resp.ok) {
+                    throw new Error(`OVERPASS HTTP ${resp.status} (${endpoint})`);
                 }
+
+                const data = await resp.json();
+                if (!data || !Array.isArray(data.elements)) {
+                    throw new Error(`Overpass 回傳格式異常 (${endpoint})`);
+                }
+
+                return { data, endpoint };
+            } catch (err) {
+                const isAbort = err && err.name === 'AbortError';
+                lastError = isAbort
+                    ? new Error(`OVERPASS 逾時 (${timeoutMs / 1000}s, ${endpoint})`)
+                    : err;
+                console.warn(`[Overpass Failover] 節點失敗 (${endpoint}):`, lastError.message || lastError);
+            } finally {
+                clearTimeout(timer);
             }
         }
 
-        routeInfo.innerText = `步行距離: ${walkRes?.text || '-'}`;
-        routeCard.classList.remove('hidden');
+        if (round < maxRounds - 1) {
+            await new Promise(resolve => setTimeout(resolve, 900));
+        }
+    }
+
+    throw lastError || new Error('所有 Overpass 伺服器皆無法回應');
+}
+
+async function runQuery() {
+    if (useSelectedPolygonCheckbox.checked && selectedGeoJSONPolygonInfo) {
+        origin = [selectedGeoJSONPolygonInfo.lat, selectedGeoJSONPolygonInfo.lon];
+        latInput.value = origin[0].toFixed(6);
+        lonInput.value = origin[1].toFixed(6);
+        console.log(`✓ 使用選中的 GeoJSON 多邊形中心點作為查詢中心：${origin[0].toFixed(6)}, ${origin[1].toFixed(6)}`);
+    } else if (polygons.length > 0 && currentPolygonId) {
+        const currentPoly = polygons.find(p => p.id === currentPolygonId);
+        if (currentPoly && currentPoly.centroid) {
+            origin = [...currentPoly.centroid];
+            latInput.value = origin[0].toFixed(6);
+            lonInput.value = origin[1].toFixed(6);
+            console.log(`✓ 使用繪製多邊形中心點作為查詢中心：${origin[0].toFixed(6)}, ${origin[1].toFixed(6)}`);
+        }
+    } else {
+        const lat = parseFloat(latInput.value);
+        const lon = parseFloat(lonInput.value);
+        if (!isNaN(lat) && !isNaN(lon)) {
+            origin = [lat, lon];
+        }
+    }
+
+    const r = Number(radiusInput.value);
+    if (!r || r < 50) {
+        alert('請輸入有效半徑（至少 50 公尺）');
         return;
     }
 
+    const selectedTypes = [];
+    document.querySelectorAll('.facility-category input[type="checkbox"]:checked').forEach(cb => {
+        selectedTypes.push(cb.value);
+    });
+
+    if (selectedTypes.length === 0) {
+        alert('請至少勾選一項設施類型');
+        return;
+    }
+
+    const distanceModes = getSelectedDistanceModes();
+    if (!distanceModes.straight && !distanceModes.route && !distanceModes.walk) {
+        alert('請至少勾選一項距離計算項目（直線距離、路線距離、步行距離）');
+        return;
+    }
+
+    markerLayer.clearLayers();
     removeActiveRouteLayer();
+    routeInfo.innerText = '尚未計算';
+    routeCard.classList.add('hidden');
+    results = [];
+    tbody.innerHTML = '';
+
+    queryBtn.disabled = true;
+    queryBtn.innerText = '⏳ 查詢中...';
+
+    const typeFilters = [];
+    if (selectedTypes.includes('station')) {
+        typeFilters.push('node["railway"~"station|halt"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["railway"~"station|halt"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('bus_stop')) {
+        typeFilters.push('node["highway"="bus_stop"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('junction')) {
+        typeFilters.push('node["highway"="motorway_junction"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('school')) {
+        typeFilters.push('node["amenity"="school"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"="school"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["amenity"="university"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"="university"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["amenity"="college"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"="college"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('market')) {
+        typeFilters.push('node["amenity"="marketplace"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"="marketplace"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["shop"="supermarket"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["shop"="supermarket"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('park')) {
+        typeFilters.push('node["leisure"="park"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["leisure"="park"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('tourism')) {
+        typeFilters.push('node["tourism"~"attraction|viewpoint|museum|theme_park|zoo|aquarium|gallery"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["tourism"~"attraction|viewpoint|museum|theme_park|zoo|aquarium|gallery"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('parking')) {
+        typeFilters.push('node["amenity"="parking"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"="parking"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('bank')) {
+        typeFilters.push('node["amenity"~"bank|post_office|hospital|clinic|townhall"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"~"bank|post_office|hospital|clinic|townhall"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('gas')) {
+        typeFilters.push('node["power"~"substation|tower"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["power"~"substation|tower"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["man_made"="gasometer"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["man_made"="gasometer"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('cemetery')) {
+        typeFilters.push('node["landuse"="cemetery"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["landuse"="cemetery"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["amenity"~"crematorium|funeral_hall"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"~"crematorium|funeral_hall"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('waste_disposal')) {
+        typeFilters.push('node["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["landuse"="landfill"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["landuse"="landfill"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('pollution')) {
+        typeFilters.push('node["man_made"~"works|chimney|wastewater_plant|sewage_treatment_plant"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["man_made"~"works|chimney|wastewater_plant|sewage_treatment_plant"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["landuse"="industrial"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["landuse"="industrial"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('business_department_store')) {
+        typeFilters.push('node["shop"="department_store"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["shop"="department_store"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["shop"="mall"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["shop"="mall"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('business_financial')) {
+        typeFilters.push('node["amenity"~"bank|bureau_de_change|atm"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"~"bank|bureau_de_change|atm"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["office"~"financial|insurance|banking"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["office"~"financial|insurance|banking"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('business_entertainment')) {
+        typeFilters.push('node["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["leisure"~"adult_gaming_centre|amusement_arcade|bowling_alley|dance|escape_game|sauna|water_park"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["leisure"~"adult_gaming_centre|amusement_arcade|bowling_alley|dance|escape_game|sauna|water_park"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+    if (selectedTypes.includes('business_exhibition_hotel')) {
+        typeFilters.push('node["amenity"="conference_centre"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["amenity"="conference_centre"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('node["tourism"~"hotel|resort|guest_house|hostel|motel"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+        typeFilters.push('way["tourism"~"hotel|resort|guest_house|hostel|motel"](around:' + r + ',' + origin[0] + ',' + origin[1] + ')');
+    }
+
+    const overpassQuery = '[out:json][timeout:30];(' + typeFilters.join(';') + ');out center;';
+
+    try {
+        const { data, endpoint } = await fetchOverpassWithFailover(overpassQuery, 28000, 2);
+        console.log(`✓ Overpass 查詢成功（使用節點：${endpoint}）`);
+
+        let features = [];
+        for (const el of data.elements || []) {
+            let lat = el.lat;
+            let lon = el.lon;
+            if (!lat && el.center) {
+                lat = el.center.lat;
+                lon = el.center.lon;
+            }
+            if (!lat || !lon) continue;
+
+            const loc = extractLocationFromProperties(el.tags, lat, lon);
+            lat = loc[0];
+            lon = loc[1];
+
+            let name = (el.tags && (el.tags.name || el.tags['name:zh'] || el.tags['ref'] || el.tags['brand'])) || '未命名';
+            if (name === '未命名' && el.tags && el.tags['addr:housenumber']) {
+                name = `門牌 ${el.tags['addr:housenumber']} 號`;
+            }
+
+            let type = '其他';
+            let origType = '';
+
+            if (el.tags) {
+                if (el.tags.railway && ['station', 'halt'].includes(el.tags.railway)) {
+                    type = '大型車站';
+                    origType = el.tags.railway;
+                } else if (el.tags.highway === 'bus_stop') {
+                    type = '公車站牌';
+                    origType = 'bus_stop';
+                } else if (el.tags.highway === 'motorway_junction') {
+                    type = '交流道';
+                    origType = 'motorway_junction';
+                } else if (el.tags.amenity && ['school', 'university', 'college'].includes(el.tags.amenity)) {
+                    type = '學校';
+                    origType = el.tags.amenity;
+                } else if (el.tags.amenity === 'marketplace' || el.tags.shop === 'supermarket') {
+                    type = '市場/超市';
+                    origType = el.tags.amenity || el.tags.shop;
+                } else if (el.tags.leisure === 'park') {
+                    type = '公園';
+                    origType = 'park';
+                } else if (el.tags.tourism && ['attraction', 'viewpoint', 'museum', 'theme_park', 'zoo', 'aquarium', 'gallery'].includes(el.tags.tourism)) {
+                    type = '觀光遊憩設施';
+                    origType = el.tags.tourism;
+                } else if (el.tags.amenity === 'parking') {
+                    type = '停車場';
+                    origType = 'parking';
+                } else if (el.tags.amenity && ['bank', 'post_office', 'hospital', 'clinic', 'townhall'].includes(el.tags.amenity)) {
+                    type = '郵局/銀行/醫院/機關';
+                    origType = el.tags.amenity;
+                } else if ((el.tags.power && ['substation', 'tower'].includes(el.tags.power)) || el.tags.man_made === 'gasometer') {
+                    type = '變電所/高壓電塔/瓦斯槽';
+                    origType = el.tags.power || el.tags.man_made;
+                } else if (el.tags.landuse === 'cemetery' || (el.tags.amenity && ['crematorium', 'funeral_hall'].includes(el.tags.amenity))) {
+                    type = '墓地/殯葬設施';
+                    origType = el.tags.landuse || el.tags.amenity;
+                } else if ((el.tags.amenity && ['waste_disposal', 'waste_transfer_station', 'recycling'].includes(el.tags.amenity)) || el.tags.landuse === 'landfill') {
+                    type = '垃圾場/掩埋場/回收站';
+                    origType = el.tags.amenity || el.tags.landuse;
+                } else if ((el.tags.man_made && ['works', 'chimney', 'wastewater_plant', 'sewage_treatment_plant'].includes(el.tags.man_made)) || el.tags.landuse === 'industrial') {
+                    type = '環境汙染';
+                    origType = el.tags.man_made || el.tags.landuse;
+                } else if (el.tags.shop && ['department_store', 'mall'].includes(el.tags.shop)) {
+                    type = '百貨公司';
+                    origType = el.tags.shop;
+                } else if (el.tags.amenity && ['bank', 'bureau_de_change', 'atm'].includes(el.tags.amenity) || (el.tags.office && ['financial', 'insurance', 'banking'].includes(el.tags.office))) {
+                    type = '金融機構';
+                    origType = el.tags.amenity || el.tags.office;
+                } else if ((el.tags.amenity && ['cinema', 'theatre', 'nightclub', 'casino', 'karaoke'].includes(el.tags.amenity)) || (el.tags.leisure && ['adult_gaming_centre', 'amusement_arcade', 'bowling_alley', 'dance', 'escape_game', 'sauna', 'water_park'].includes(el.tags.leisure))) {
+                    type = '娛樂設施';
+                    origType = el.tags.amenity || el.tags.leisure;
+                } else if (el.tags.amenity === 'conference_centre' || (el.tags.tourism && ['hotel', 'resort', 'guest_house', 'hostel', 'motel'].includes(el.tags.tourism))) {
+                    type = '大型展示中心或觀光飯店';
+                    origType = el.tags.amenity || el.tags.tourism;
+                }
+            }
+
+            if (origType === 'motorway_junction') {
+                const entranceCandidates = await buildEntranceCandidates([lat, lon]);
+                if (entranceCandidates.length > 0) {
+                    const bestEntrance = entranceCandidates[0];
+                    lat = bestEntrance.coordinate[0];
+                    lon = bestEntrance.coordinate[1];
+                    type = '交流道入口';
+                    name = `${name} 入口`;
+                }
+            }
+
+            const straightDistance = haversine(origin[0], origin[1], lat, lon);
+            const polygonCheck = isPointInImportedPolygons(lat, lon);
+            const isInZone = polygonCheck.inPolygon;
+
+            const routePromise = distanceModes.route
+                ? getRouteDistance([lat, lon], straightDistance, isInZone)
+                : Promise.resolve('未勾選');
+
+            const walkPromise = distanceModes.walk
+                ? getWalkingDistance([lat, lon], straightDistance, isInZone, false)
+                : Promise.resolve('未勾選');
+
+            const [routeDist, walkDist] = await Promise.all([routePromise, walkPromise]);
+
+            const straightDistNumeric = isInZone ? 0 : (distanceModes.straight ? straightDistance : Infinity);
+            const straightDistDisplay = isInZone
+                ? '位於區段範圍內'
+                : (distanceModes.straight ? Math.round(straightDistance) : '未勾選');
+
+            const routeDistDisplay = isInZone ? '位於區段範圍內' : routeDist;
+            const walkDistDisplay = isInZone ? '位於區段範圍內' : walkDist;
+
+            let emoji = '📍';
+            if (type === '學校') emoji = '🏫';
+            else if (type === '交流道' || type === '交流道入口') emoji = '🛣️';
+            else if (origType === 'station' || origType === 'halt') emoji = '🚉';
+            else if (origType === 'bus_stop') emoji = '🚏';
+            else if (origType === 'marketplace' || origType === 'supermarket') emoji = '🛒';
+            else if (origType === 'park') emoji = '🌳';
+            else if (origType === 'parking') emoji = '🅿️';
+            else if (origType === 'bank') emoji = '🏦';
+            else if (origType === 'gas') emoji = '⚠️';
+            else if (origType === 'cemetery') emoji = '🪦';
+            else if (origType === 'waste_disposal') emoji = '🗑️';
+
+            const marker = L.marker([lat, lon], {
+                icon: createCuteMarkerIcon(emoji, 'poi-location'),
+                pane: 'cuteMarkerPane',
+                zIndexOffset: 1500,
+                riseOnHover: true,
+                title: name
+            }).addTo(markerLayer);
+
+            const itemObj = {
+                名稱: name,
+                類型: type,
+                原始類型: origType,
+                直線距離: straightDistNumeric,
+                直線距離顯示: straightDistDisplay,
+                路線距離: routeDistDisplay,
+                步行距離: walkDistDisplay,
+                在範圍內: isInZone,
+                緯度: lat,
+                經度: lon
+            };
+
+            marker.on('click', () => {
+                highlightResultRow(itemObj);
+            });
+
+            results.push(itemObj);
+
+            features.push({
+                type: 'Feature',
+                properties: {
+                    name: name,
+                    type: type,
+                    distance_m: isInZone ? '位於區段範圍內' : (distanceModes.straight ? Math.round(straightDistance) : '未勾選'),
+                    route_distance: routeDistDisplay,
+                    walk_distance: walkDistDisplay,
+                    in_zone: isInZone
+                },
+                geometry: {
+                    type: 'Point',
+                    coordinates: [lon, lat]
+                }
+            });
+        }
+
+        results.sort((a, b) => a.直線距離 - b.直線距離);
+        renderResultTable();
+        resultPanel.classList.remove('hidden');
+
+        showToast(`✓ 查詢完成！共找到 ${results.length} 個設施`);
+    } catch (e) {
+        console.error('❌ 查詢失敗:', e);
+        showToast('❌ 查詢失敗：' + (e.message || '所有 Overpass 伺服器皆無法回應，請稍後再試'));
+    } finally {
+        queryBtn.disabled = false;
+        queryBtn.innerText = '🔍 查詢分析';
+    }
+}
+
+function renderResultTable() {
+    tbody.innerHTML = '';
+    results.forEach((item, idx) => {
+        const tr = document.createElement('tr');
+        tr.id = 'row-' + idx;
+
+        const straightCellHtml = item.在範圍內
+            ? `<span class="in-zone-cell">位於區段範圍內</span>`
+            : `${escapeHtml(String(item.直線距離顯示))}`;
+
+        const routeCellHtml = item.在範圍內
+            ? `<span class="in-zone-cell">位於區段範圍內</span>`
+            : `${escapeHtml(String(item.路線距離))}`;
+
+        const walkCellHtml = item.在範圍內
+            ? `<span class="in-zone-cell">位於區段範圍內</span>`
+            : `${escapeHtml(String(item.步行距離))}`;
+
+        tr.innerHTML = `
+            <td>${escapeHtml(item.名稱)}</td>
+            <td>${escapeHtml(item.類型)}</td>
+            <td>${straightCellHtml}</td>
+            <td>${routeCellHtml}</td>
+            <td>${walkCellHtml}</td>
+        `;
+
+        tr.onclick = () => {
+            highlightResultRow(item);
+            const modes = getSelectedDistanceModes();
+            if (!item.在範圍內 && modes.walk && !modes.route) {
+                getWalkingDistance([item.緯度, item.經度], item.直線距離, false, true);
+            } else {
+                showRouteOnMap([item.緯度, item.經度], item.名稱, item.在範圍內);
+            }
+        };
+
+        tbody.appendChild(tr);
+    });
+}
+
+function highlightResultRow(itemObj) {
+    document.querySelectorAll('tr.highlight').forEach(tr => tr.classList.remove('highlight'));
+    const idx = results.indexOf(itemObj);
+    if (idx >= 0) {
+        const row = document.getElementById('row-' + idx);
+        if (row) {
+            row.classList.add('highlight');
+            row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+}
+
+function showRouteOnMap(to, name, isInZone) {
+    removeActiveRouteLayer();
+
+    if (isInZone) {
+        routeInfo.innerHTML = `<strong>${escapeHtml(name)}</strong><br/>位於區段範圍內`;
+        routeCard.classList.remove('hidden');
+        return;
+    }
 
     const control = L.Routing.control({
         waypoints: [
@@ -7500,635 +7905,435 @@ async function drawRoute(to, item) {
             L.latLng(to[0], to[1])
         ],
         router: L.Routing.osrmv1({
-            serviceUrl: 'https://router.project-osrm.org/route/v1',
-            profile: 'driving'
+            serviceUrl: 'https://router.project-osrm.org/route/v1'
         }),
         lineOptions: {
-            styles: [{ color: '#3b82f6', weight: 5, opacity: 0.85 }]
+            styles: [{ color: '#3b82f6', opacity: 0.85, weight: 5 }]
         },
-        show: false,
         addWaypoints: false,
-        draggableWaypoints: false,
+        draggableWaypoints: true,
         fitSelectedRoutes: true,
-        createMarker: () => null
+        show: false
     }).addTo(map);
 
     routeLayer = control;
 
     control.on('routesfound', (e) => {
-        const route = e.routes[0];
-        const meters = route.summary.totalDistance;
-        const formatted = (meters / 1000).toFixed(2) + ' km';
-
-        if (item) {
-            item.行車距離 = formatted;
-            const idx = results.indexOf(item);
-            if (idx >= 0) {
-                const row = tbody.children[idx];
-                if (row) {
-                    const routeCell = row.children[3];
-                    if (routeCell) {
-                        routeCell.innerText = formatted;
-                    }
-                }
-            }
-        }
-
-        routeInfo.innerText = `行車距離: ${formatted}`;
+        const summary = e.routes[0].summary;
+        const distKm = (summary.totalDistance / 1000).toFixed(2);
+        const timeMin = Math.round(summary.totalTime / 60);
+        routeInfo.innerHTML = `<strong>${escapeHtml(name)}</strong><br/>距離：<strong>${distKm} km</strong><br/>預估時間：<strong>${timeMin} 分鐘</strong>`;
         routeCard.classList.remove('hidden');
     });
 
     control.on('routingerror', () => {
-        const straightDist = item ? item.距離 : haversine(origin[0], origin[1], to[0], to[1]);
-        const est = (straightDist * 1.25 / 1000).toFixed(2) + ' km (估計)';
-        if (item) {
-            item.行車距離 = est;
-            const idx = results.indexOf(item);
-            if (idx >= 0) {
-                const row = tbody.children[idx];
-                if (row && row.children[3]) {
-                    row.children[3].innerText = est;
-                }
-            }
-        }
-        routeInfo.innerText = `行車距離: ${est}`;
+        routeInfo.innerHTML = `<strong>${escapeHtml(name)}</strong><br/>無法計算路線`;
         routeCard.classList.remove('hidden');
     });
 }
 
-async function runQuery() {
-    let lat = parseFloat(latInput.value);
-    let lon = parseFloat(lonInput.value);
-    let radius = parseFloat(radiusInput.value);
-
-    if (useSelectedPolygonCheckbox.checked && selectedGeoJSONPolygonInfo) {
-        lat = selectedGeoJSONPolygonInfo.lat;
-        lon = selectedGeoJSONPolygonInfo.lon;
-        latInput.value = lat.toFixed(6);
-        lonInput.value = lon.toFixed(6);
-        console.log(`✓ 使用選取 GeoJSON 多邊形中心作為查詢中心：${lat.toFixed(6)}, ${lon.toFixed(6)}`);
-    } else if (useSelectedPolygonCheckbox.checked && currentPolygonId) {
-        const selectedPoly = polygons.find(p => p.id === currentPolygonId);
-        if (selectedPoly && selectedPoly.centroid) {
-            lat = selectedPoly.centroid[0];
-            lon = selectedPoly.centroid[1];
-            latInput.value = lat.toFixed(6);
-            lonInput.value = lon.toFixed(6);
-            console.log(`✓ 使用選中繪製多邊形中心作為查詢中心：${lat.toFixed(6)}, ${lon.toFixed(6)}`);
-        }
-    }
-
-    if (isNaN(lat) || isNaN(lon) || isNaN(radius)) {
-        alert('請輸入有效的座標和查詢半徑！');
-        return;
-    }
-
-    origin = [lat, lon];
-
-    const selectedModes = getSelectedDistanceModes();
-    if (!selectedModes.straight && !selectedModes.route && !selectedModes.walk) {
-        alert('請至少勾選一項「距離計算項目」（直線距離、行車距離或步行距離）！');
-        return;
-    }
-
-    const selectedTypes = [];
-    document.querySelectorAll('.facility-category-content input[type="checkbox"]:checked').forEach(cb => {
-        selectedTypes.push(cb.value);
-    });
-
-    if (selectedTypes.length === 0) {
-        alert('請至少選擇一種分析設施類型！');
-        return;
-    }
-
-    queryBtn.disabled = true;
-    queryBtn.innerText = '⏳ 查詢中...';
-    markerLayer.clearLayers();
-    removeActiveRouteLayer();
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px;">正在查詢周邊設施與計算距離...</td></tr>';
-    resultPanel.classList.remove('hidden');
-
-    const overpassConditions = [];
-    selectedTypes.forEach(type => {
-        if (type === 'station') {
-            overpassConditions.push(`node["railway"~"station|halt"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["railway"~"station|halt"](around:${radius},${lat},${lon})`);
-        } else if (type === 'bus_stop') {
-            overpassConditions.push(`node["highway"="bus_stop"](around:${radius},${lat},${lon})`);
-        } else if (type === 'motorway_junction') {
-            overpassConditions.push(`node["highway"="motorway_junction"](around:${radius},${lat},${lon})`);
-        } else if (type === 'school') {
-            overpassConditions.push(`node["amenity"~"school|college|university"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"~"school|college|university"](around:${radius},${lat},${lon})`);
-        } else if (type === 'marketplace') {
-            overpassConditions.push(`node["amenity"="marketplace"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"="marketplace"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`node["shop"~"supermarket|mall|department_store"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["shop"~"supermarket|mall|department_store"](around:${radius},${lat},${lon})`);
-        } else if (type === 'park') {
-            overpassConditions.push(`node["leisure"~"park|garden|playground"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["leisure"~"park|garden|playground"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["highway"="pedestrian"](around:${radius},${lat},${lon})`);
-        } else if (type === 'tourism') {
-            overpassConditions.push(`node["tourism"~"attraction|museum|theme_park|zoo|viewpoint"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["tourism"~"attraction|museum|theme_park|zoo|viewpoint"](around:${radius},${lat},${lon})`);
-        } else if (type === 'parking') {
-            overpassConditions.push(`node["amenity"="parking"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"="parking"](around:${radius},${lat},${lon})`);
-        } else if (type === 'bank') {
-            overpassConditions.push(`node["amenity"~"bank|post_office|hospital|clinic|townhall|police|fire_station"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"~"bank|post_office|hospital|clinic|townhall|police|fire_station"](around:${radius},${lat},${lon})`);
-        } else if (type === 'gas') {
-            overpassConditions.push(`node["power"~"substation|tower"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["power"~"substation|tower"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`node["man_made"="gasometer"](around:${radius},${lat},${lon})`);
-        } else if (type === 'cemetery') {
-            overpassConditions.push(`node["landuse"="cemetery"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["landuse"="cemetery"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`node["amenity"~"crematorium|funeral_hall"](around:${radius},${lat},${lon})`);
-        } else if (type === 'waste_disposal') {
-            overpassConditions.push(`node["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:${radius},${lat},${lon})`);
-        } else if (type === 'pollution') {
-            overpassConditions.push(`node["man_made"~"works|wastewater_plant"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["man_made"~"works|wastewater_plant"](around:${radius},${lat},${lon})`);
-        } else if (type === 'business_department_store') {
-            overpassConditions.push(`node["shop"~"department_store|mall"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["shop"~"department_store|mall"](around:${radius},${lat},${lon})`);
-        } else if (type === 'business_financial') {
-            overpassConditions.push(`node["amenity"~"bank|bureau_de_change"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"~"bank|bureau_de_change"](around:${radius},${lat},${lon})`);
-        } else if (type === 'business_entertainment') {
-            overpassConditions.push(`node["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`node["leisure"~"adult_gaming_centre|amusement_arcade|bowling_alley|dance"](around:${radius},${lat},${lon})`);
-        } else if (type === 'business_exhibition_hotel') {
-            overpassConditions.push(`node["tourism"~"hotel|resort|motel"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["tourism"~"hotel|resort|motel"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`node["amenity"="conference_centre"](around:${radius},${lat},${lon})`);
-            overpassConditions.push(`way["amenity"="conference_centre"](around:${radius},${lat},${lon})`);
-        }
-    });
-
-    const query = `
-        [out:json][timeout:30];
-        (
-            ${overpassConditions.join(';\n            ')};
-        );
-        out center;
-    `;
-
-    try {
-        const resp = await fetch('https://overpass-api.de/api/interpreter', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'data=' + encodeURIComponent(query)
-        });
-
-        if (!resp.ok) {
-            throw new Error(`Overpass HTTP ${resp.status}`);
-        }
-
-        const data = await resp.json();
-        const elements = Array.isArray(data.elements) ? data.elements : [];
-
-        const rawItems = [];
-        for (const el of elements) {
-            const tags = el.tags || {};
-            const baseLat = el.lat ?? el.center?.lat;
-            const baseLon = el.lon ?? el.center?.lon;
-            if (!Number.isFinite(baseLat) || !Number.isFinite(baseLon)) continue;
-
-            const [targetLat, targetLon] = extractLocationFromProperties(tags, baseLat, baseLon);
-            const name = tags.name || tags['name:zh'] || tags.ref || tags.operator || '未命名設施';
-
-            let categoryLabel = '設施';
-            let rawType = tags.highway || tags.railway || tags.amenity || tags.leisure || tags.shop || tags.tourism || tags.landuse || tags.power || tags.man_made || 'poi';
-            if (tags.highway === 'motorway_junction') {
-                categoryLabel = '交流道';
-            } else if (tags.amenity && /school|college|university/.test(tags.amenity)) {
-                categoryLabel = '學校';
-            } else if (tags.highway === 'bus_stop') {
-                categoryLabel = '公車站牌';
-            } else if (tags.railway && /station|halt/.test(tags.railway)) {
-                categoryLabel = '大型車站';
-            } else if (tags.amenity === 'marketplace' || (tags.shop && /supermarket|mall|department_store/.test(tags.shop))) {
-                categoryLabel = '市場/商場';
-            } else if (tags.leisure || tags.highway === 'pedestrian') {
-                categoryLabel = '公園/廣場';
-            } else if (tags.tourism) {
-                categoryLabel = '觀光/旅宿';
-            } else if (tags.amenity === 'parking') {
-                categoryLabel = '停車場';
-            } else if (tags.amenity && /bank|post_office|hospital|clinic|townhall|police|fire_station/.test(tags.amenity)) {
-                categoryLabel = '機關/金融/醫療';
-            } else if (tags.power || tags.man_made === 'gasometer') {
-                categoryLabel = '變電/鐵塔/瓦斯';
-            } else if (tags.landuse === 'cemetery' || (tags.amenity && /crematorium|funeral_hall/.test(tags.amenity))) {
-                categoryLabel = '殯葬設施';
-            } else if (tags.amenity && /waste_disposal|waste_transfer_station|recycling/.test(tags.amenity)) {
-                categoryLabel = '垃圾/回收設施';
-            } else if (tags.man_made && /works|wastewater_plant/.test(tags.man_made)) {
-                categoryLabel = '環境汙染';
-            } else if (tags.amenity && /cinema|theatre|nightclub|casino|karaoke/.test(tags.amenity)) {
-                categoryLabel = '娛樂設施';
-            }
-
-            if (tags.highway === 'motorway_junction') {
-                const entrances = await buildEntranceCandidates([targetLat, targetLon]);
-                if (entrances.length > 0) {
-                    const bestEntrance = entrances[0];
-                    const [eLat, eLon] = bestEntrance.coordinate;
-                    const zoneCheck = isPointInImportedPolygons(eLat, eLon);
-                    const straightDist = haversine(lat, lon, eLat, eLon);
-                    rawItems.push({
-                        名稱: `${name}（入口）`,
-                        類型: '交流道入口',
-                        原始類型: 'motorway_junction',
-                        lat: eLat,
-                        lon: eLon,
-                        距離: Math.round(straightDist),
-                        在範圍內: zoneCheck.inPolygon
-                    });
-                    continue;
-                }
-            }
-
-            const zoneCheck = isPointInImportedPolygons(targetLat, targetLon);
-            const straightDist = haversine(lat, lon, targetLat, targetLon);
-            rawItems.push({
-                名稱: name,
-                類型: categoryLabel,
-                原始類型: rawType,
-                lat: targetLat,
-                lon: targetLon,
-                距離: Math.round(straightDist),
-                在範圍內: zoneCheck.inPolygon
-            });
-        }
-
-        const uniqueMap = new Map();
-        for (const item of rawItems) {
-            const key = `${item.名稱}|${item.lat.toFixed(5)}|${item.lon.toFixed(5)}`;
-            if (!uniqueMap.has(key)) {
-                uniqueMap.set(key, item);
-            }
-        }
-        const dedupedItems = Array.from(uniqueMap.values())
-            .sort((a, b) => a.距離 - b.距離)
-            .slice(0, 60);
-
-        results = [];
-        for (const item of dedupedItems) {
-            const straightDisplay = !selectedModes.straight
-                ? '未勾選'
-                : (item.在範圍內 ? '位於區段範圍內' : `${item.距離}`);
-
-            let routeDisplay = '未勾選';
-            if (selectedModes.route) {
-                routeDisplay = await getRouteDistance([item.lat, item.lon], item.距離, item.在範圍內);
-            }
-
-            let walkDisplay = '未勾選';
-            if (selectedModes.walk) {
-                const walkRes = await getWalkDistance([item.lat, item.lon], item.距離, item.在範圍內);
-                walkDisplay = walkRes ? walkRes.text : '-';
-            }
-
-            results.push({
-                ...item,
-                直線距離顯示: straightDisplay,
-                行車距離: routeDisplay,
-                步行距離: walkDisplay
-            });
-
-            let emoji = '📍';
-            if (item.類型 === '學校') emoji = '🏫';
-            else if (item.類型 === '交流道' || item.類型 === '交流道入口') emoji = '🛣️';
-            else if (item.原始類型 === 'station' || item.原始類型 === 'halt') emoji = '🚉';
-            else if (item.原始類型 === 'bus_stop') emoji = '🚏';
-            else if (item.原始類型 === 'marketplace' || item.原始類型 === 'supermarket') emoji = '🛒';
-            else if (item.原始類型 === 'park') emoji = '🌳';
-            else if (item.原始類型 === 'parking') emoji = '🅿️';
-            else if (item.原始類型 === 'bank') emoji = '🏦';
-            else if (item.原始類型 === 'gas') emoji = '⚠️';
-            else if (item.原始類型 === 'cemetery') emoji = '🪦';
-            else if (item.原始類型 === 'waste_disposal') emoji = '🗑️';
-
-            const marker = L.marker([item.lat, item.lon], {
-                icon: createCuteMarkerIcon(emoji, 'poi-location'),
-                pane: 'cuteMarkerPane',
-                zIndexOffset: 1500,
-                riseOnHover: true,
-                title: `${item.名稱} (${item.類型})`
-            }).addTo(markerLayer);
-
-            marker.on('click', () => {
-                drawRoute([item.lat, item.lon], item);
-            });
-        }
-
-        renderResultsTable();
-        showToast(`✓ 查詢完成，共找到 ${results.length} 筆設施`);
-    } catch (err) {
-        console.error('查詢失敗:', err);
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#dc2626;padding:16px;">查詢失敗，請重試（${escapeHtml(err.message || '')}）</td></tr>`;
-        showToast('❌ 查詢失敗，請重試');
-    } finally {
-        queryBtn.disabled = false;
-        queryBtn.innerText = '🔍 查詢分析';
-    }
-}
-
-function renderResultsTable() {
-    if (!results || results.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:16px;">查無符合條件的設施</td></tr>';
-        return;
-    }
-
-    tbody.innerHTML = results.map((item, idx) => {
-        const straightCell = item.在範圍內
-            ? '<span class="in-zone-cell">位於區段範圍內</span>'
-            : (item.直線距離顯示 === '未勾選' ? '未勾選' : `${item.直線距離顯示} m`);
-
-        const routeCell = item.在範圍內
-            ? '<span class="in-zone-cell">位於區段範圍內</span>'
-            : escapeHtml(String(item.行車距離 || '-'));
-
-        const walkCell = item.在範圍內
-            ? '<span class="in-zone-cell">位於區段範圍內</span>'
-            : escapeHtml(String(item.步行距離 || '-'));
-
-        return `
-            <tr onclick="onResultRowClick(${idx})" style="cursor:pointer;">
-                <td><strong>${escapeHtml(item.名稱)}</strong></td>
-                <td>${escapeHtml(item.類型)}</td>
-                <td>${straightCell}</td>
-                <td>${routeCell}</td>
-                <td>${walkCell}</td>
-            </tr>
-        `;
-    }).join('');
-}
-
-function parseDistanceValue(val) {
-    if (val === '位於區段範圍內') return -1;
-    if (val === '未勾選' || val === '-' || val == null) return Infinity;
-    const str = String(val);
-    const num = parseFloat(str.replace(/[^\d.]/g, ''));
-    if (Number.isNaN(num)) return Infinity;
-    return str.includes('km') ? num * 1000 : num;
-}
-
 function sortResults(field) {
-    const asc = sortState[field] !== false;
-    sortState[field] = !asc;
+    sortState[field] = !sortState[field];
+    const asc = sortState[field];
 
     results.sort((a, b) => {
         if (field === 'name') {
-            return asc
-                ? String(a.名稱).localeCompare(String(b.名稱), 'zh-Hant')
-                : String(b.名稱).localeCompare(String(a.名稱), 'zh-Hant');
-        }
-        if (field === 'distance') {
-            const va = a.在範圍內 ? -1 : (a.直線距離顯示 === '未勾選' ? Infinity : Number(a.距離));
-            const vb = b.在範圍內 ? -1 : (b.直線距離顯示 === '未勾選' ? Infinity : Number(b.距離));
-            return asc ? va - vb : vb - va;
-        }
-        if (field === 'route') {
-            const va = a.在範圍內 ? -1 : parseDistanceValue(a.行車距離);
-            const vb = b.在範圍內 ? -1 : parseDistanceValue(b.行車距離);
-            return asc ? va - vb : vb - va;
-        }
-        if (field === 'walk') {
-            const va = a.在範圍內 ? -1 : parseDistanceValue(a.步行距離);
-            const vb = b.在範圍內 ? -1 : parseDistanceValue(b.步行距離);
-            return asc ? va - vb : vb - va;
+            return asc ? a.名稱.localeCompare(b.名稱) : b.名稱.localeCompare(a.名稱);
+        } else if (field === 'distance') {
+            if (a.在範圍內 && !b.在範圍內) return asc ? -1 : 1;
+            if (!a.在範圍內 && b.在範圍內) return asc ? 1 : -1;
+            if (a.在範圍內 && b.在範圍內) return 0;
+            return asc ? a.直線距離 - b.直線距離 : b.直線距離 - a.直線距離;
+        } else if (field === 'route') {
+            if (a.在範圍內 && !b.在範圍內) return asc ? -1 : 1;
+            if (!a.在範圍內 && b.在範圍內) return asc ? 1 : -1;
+            if (a.在範圍內 && b.在範圍內) return 0;
+            const dA = parseFloat(a.路線距離) || 999999;
+            const dB = parseFloat(b.路線距離) || 999999;
+            return asc ? dA - dB : dB - dA;
+        } else if (field === 'walk') {
+            if (a.在範圍內 && !b.在範圍內) return asc ? -1 : 1;
+            if (!a.在範圍內 && b.在範圍內) return asc ? 1 : -1;
+            if (a.在範圍內 && b.在範圍內) return 0;
+            const wA = parseFloat(a.步行距離) || 999999;
+            const wB = parseFloat(b.步行距離) || 999999;
+            return asc ? wA - wB : wB - wA;
         }
         return 0;
     });
 
-    renderResultsTable();
-}
-
-function onResultRowClick(index) {
-    const item = results[index];
-    if (!item) return;
-
-    Array.from(tbody.children).forEach((tr, i) => {
-        tr.classList.toggle('highlight', i === index);
-    });
-
-    drawRoute([item.lat, item.lon], item);
+    renderResultTable();
 }
 
 function exportExcel() {
-    if (!results || results.length === 0) {
-        alert('尚無查詢結果可匯出！');
+    if (results.length === 0) {
+        alert('沒有可匯出的資料');
         return;
     }
 
-    const rows = results.map((r, i) => ({
-        序號: i + 1,
-        名稱: r.名稱,
-        類型: r.類型,
-        直線距離: r.在範圍內 ? '位於區段範圍內' : (r.直線距離顯示 === '未勾選' ? '未勾選' : `${r.直線距離顯示} m`),
-        行車距離: r.在範圍內 ? '位於區段範圍內' : r.行車距離,
-        步行距離: r.在範圍內 ? '位於區段範圍內' : r.步行距離,
-        緯度: r.lat,
-        經度: r.lon
-    }));
+    const wsData = [
+        ['名稱', '類型', '直線距離 (m)', '路線距離', '步行距離', '緯度', '經度']
+    ];
 
-    const ws = XLSX.utils.json_to_sheet(rows);
+    results.forEach(item => {
+        wsData.push([
+            item.名稱,
+            item.類型,
+            item.在範圍內 ? '位於區段範圍內' : item.直線距離顯示,
+            item.在範圍內 ? '位於區段範圍內' : item.路線距離,
+            item.在範圍內 ? '位於區段範圍內' : item.步行距離,
+            item.緯度,
+            item.經度
+        ]);
+    });
+
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, '區段勘查結果');
-    XLSX.writeFile(wb, `區段勘查結果_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    showToast('✓ 已匯出 Excel 檔案');
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    XLSX.utils.book_append_sheet(wb, ws, '查詢結果');
+    XLSX.writeFile(wb, '區段勘查查詢結果_' + new Date().toISOString().split('T')[0] + '.xlsx');
+    showToast('✓ Excel 已匯出');
 }
 
 function exportPolygonsToGeoJSON() {
-    if (!polygons || polygons.length === 0) {
-        alert('尚無繪製的多邊形可匯出！');
+    if (polygons.length === 0) {
+        alert('沒有可匯出的多邊形');
         return;
     }
 
     const features = polygons.map(poly => {
-        const ring = poly.points.map(p => [p[1], p[0]]);
-        if (ring.length > 0 && (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1])) {
-            ring.push([ring[0][0], ring[0][1]]);
+        let coords = poly.points.map(p => [p[1], p[0]]);
+        if (coords[0][0] !== coords[coords.length-1][0] || coords[0][1] !== coords[coords.length-1][1]) {
+            coords.push([poly.points[0][1], poly.points[0][0]]);
         }
         return {
             type: 'Feature',
             properties: {
+                id: poly.id,
                 name: poly.name,
                 color: poly.color
             },
             geometry: {
                 type: 'Polygon',
-                coordinates: [ring]
+                coordinates: [coords]
             }
         };
     });
 
-    downloadGeoJSON({ type: 'FeatureCollection', features }, 'drawn-polygons');
+    const geoJson = {
+        type: 'FeatureCollection',
+        features: features
+    };
+
+    const jsonStr = JSON.stringify(geoJson, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '繪製多邊形_' + new Date().toISOString().split('T')[0] + '.geojson';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('✓ 多邊形 GeoJSON 已匯出');
 }
 
-async function importPolygonsFromSHP(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    try {
-        const lower = file.name.toLowerCase();
-        let geojson = null;
-
-        if (lower.endsWith('.geojson') || lower.endsWith('.json')) {
-            const text = await file.text();
-            geojson = normalizeGeoJSON(JSON.parse(text));
-        } else if (lower.endsWith('.zip')) {
-            const buf = await file.arrayBuffer();
-            geojson = normalizeGeoJSON(await shp(buf));
-        } else {
-            showToast('⚠️ 請上傳 .geojson、.json 或 .zip 壓縮檔');
-            event.target.value = '';
-            return;
-        }
-
-        const converted = convertGeoJSONToWGS84IfNeeded(geojson).data;
-        const exploded = explodeMultiPolygons(converted);
-
-        let added = 0;
-        exploded.features.forEach((feat, idx) => {
-            const g = feat.geometry;
-            if (!g) return;
-            if (g.type === 'Polygon' && Array.isArray(g.coordinates[0])) {
-                const pts = g.coordinates[0].map(c => [c[1], c[0]]);
-                if (pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) {
-                    pts.pop();
-                }
-                if (pts.length >= 3) {
-                    const pName = feat.properties?.name || feat.properties?.NAME || feat.properties?.名稱 || `${file.name.replace(/\.(zip|geojson|json)$/i, '')}_${idx + 1}`;
-                    createPolygonObject(pts, pName);
-                    added++;
-                }
-            }
-        });
-
-        showToast(`✓ 已匯入 ${added} 個多邊形範圍`);
-    } catch (err) {
-        console.error('匯入多邊形失敗:', err);
-        showToast(`❌ 匯入多邊形失敗：${err.message}`);
-    } finally {
-        event.target.value = '';
-    }
-}
-
-function toggleFacilityCategory(categoryKey) {
-    const header = document.querySelector(`.facility-category-header[onclick*="${categoryKey}"]`);
-    const content = document.getElementById(`facility-${categoryKey}`);
-    if (!header || !content) return;
-    header.classList.toggle('active');
-    content.classList.toggle('open');
-}
-
-// ========== 座標轉換工具 (TWD97 <-> WGS84) ==========
 function isTWD97Coordinate(x, y) {
     return typeof x === 'number' && typeof y === 'number' &&
-           x > 100000 && x < 400000 && y > 2000000 && y < 3000000;
+           x >= 100000 && x <= 400000 &&
+           y >= 2400000 && y <= 2850000;
 }
 
 function twd97ToWGS84(x, y) {
     const a = 6378137.0;
     const f = 1 / 298.257222101;
-    const lon0 = 121 * Math.PI / 180;
+    const e2 = 2 * f - f * f;
+    const ePrime2 = e2 / (1 - e2);
+
+    const lon0 = 121.0 * Math.PI / 180.0;
     const k0 = 0.9999;
-    const dx = 250000;
-    const dy = 0;
+    const dx = 250000.0;
 
-    const e = Math.sqrt(2 * f - f * f);
-    const e2 = e * e / (1 - e * e);
+    const xAdj = x - dx;
+    const yAdj = y;
 
-    const x1 = x - dx;
-    const y1 = y - dy;
+    const M = yAdj / k0;
+    const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256));
 
-    const M = y1 / k0;
-    const mu = M / (a * (1 - e * e / 4 - 3 * Math.pow(e, 4) / 64 - 5 * Math.pow(e, 6) / 256));
+    const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+    const J1 = (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32);
+    const J2 = (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32);
+    const J3 = (151 * Math.pow(e1, 3) / 96);
+    const J4 = (1097 * Math.pow(e1, 4) / 512);
 
-    const e1 = (1 - Math.sqrt(1 - e * e)) / (1 + Math.sqrt(1 - e * e));
-    const J1 = 3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32;
-    const J2 = 21 * Math.pow(e1, 2) / 16 - 55 * Math.pow(e1, 4) / 32;
-    const J3 = 151 * Math.pow(e1, 3) / 96;
-    const J4 = 1097 * Math.pow(e1, 4) / 512;
+    const fp = mu +
+               J1 * Math.sin(2 * mu) +
+               J2 * Math.sin(4 * mu) +
+               J3 * Math.sin(6 * mu) +
+               J4 * Math.sin(8 * mu);
 
-    const fp = mu + J1 * Math.sin(2 * mu) + J2 * Math.sin(4 * mu) + J3 * Math.sin(6 * mu) + J4 * Math.sin(8 * mu);
+    const sinFp = Math.sin(fp);
+    const cosFp = Math.cos(fp);
+    const tanFp = Math.tan(fp);
 
-    const sinfp = Math.sin(fp);
-    const cosfp = Math.cos(fp);
-    const tanfp = Math.tan(fp);
+    const C1 = ePrime2 * cosFp * cosFp;
+    const T1 = tanFp * tanFp;
+    const R1 = a * (1 - e2) / Math.pow(1 - e2 * sinFp * sinFp, 1.5);
+    const N1 = a / Math.sqrt(1 - e2 * sinFp * sinFp);
+    const D = xAdj / (N1 * k0);
 
-    const C1 = e2 * Math.pow(cosfp, 2);
-    const T1 = Math.pow(tanfp, 2);
-    const R1 = a * (1 - e * e) / Math.pow(1 - Math.pow(e * sinfp, 2), 1.5);
-    const N1 = a / Math.sqrt(1 - Math.pow(e * sinfp, 2));
-    const D = x1 / (N1 * k0);
+    const Q1 = N1 * tanFp / R1;
+    const Q2 = (D * D / 2);
+    const Q3 = (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ePrime2) * Math.pow(D, 4) / 24;
+    const Q4 = (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ePrime2 - 3 * C1 * C1) * Math.pow(D, 6) / 720;
 
-    const Q1 = N1 * tanfp / R1;
-    const Q2 = Math.pow(D, 2) / 2;
-    const Q3 = (5 + 3 * T1 + 10 * C1 - 4 * Math.pow(C1, 2) - 9 * e2) * Math.pow(D, 4) / 24;
-    const Q4 = (61 + 90 * T1 + 298 * C1 + 45 * Math.pow(T1, 2) - 3 * Math.pow(C1, 2) - 252 * e2) * Math.pow(D, 6) / 720;
-
-    const lat = (fp - Q1 * (Q2 - Q3 + Q4)) * 180 / Math.PI;
+    const latRad = fp - Q1 * (Q2 - Q3 + Q4);
 
     const Q5 = D;
     const Q6 = (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6;
-    const Q7 = (5 - 2 * C1 + 28 * T1 - 3 * Math.pow(C1, 2) + 8 * e2 + 24 * Math.pow(T1, 2)) * Math.pow(D, 5) / 120;
+    const Q7 = (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ePrime2 + 24 * T1 * T1) * Math.pow(D, 5) / 120;
 
-    const lon = (lon0 + (Q5 - Q6 + Q7) / cosfp) * 180 / Math.PI;
+    const lonRad = lon0 + (Q5 - Q6 + Q7) / cosFp;
+
+    const lat = latRad * 180.0 / Math.PI;
+    const lon = lonRad * 180.0 / Math.PI;
 
     return [lon, lat];
 }
 
-// ========== 初始化 ==========
-initDeviceMode();
-initLayerControls();
-initGeoJSONEvents(map);
-syncPlanningLayersRegistry();
-applyPlanningLayerZOrder();
-renderPlanningLayerManager();
-renderPolygonList();
-console.log('✓ 區段勘查小幫手 v1.1.6 已初始化');
+function extractPolygonName(props, fallbackIndex) {
+    if (!props || typeof props !== 'object') return `匯入多邊形 ${fallbackIndex}`;
+    const candidateKeys = [
+        'name', 'NAME', 'Name', '名稱', '區段名稱', '案名', 'title', 'TITLE', 'label', 'LABEL'
+    ];
+    for (const k of candidateKeys) {
+        if (props[k] != null && String(props[k]).trim() !== '') {
+            return String(props[k]).trim();
+        }
+    }
+    return `匯入多邊形 ${fallbackIndex}`;
+}
+
+function importPolygonsFromSHP(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const fileName = file.name.toLowerCase();
+
+    if (fileName.endsWith('.geojson') || fileName.endsWith('.json')) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const raw = JSON.parse(e.target.result);
+                const normalized = normalizeGeoJSON(raw);
+                const converted = convertGeoJSONToWGS84IfNeeded(normalized).data;
+
+                let importedCount = 0;
+                const polyRings = [];
+
+                (converted.features || []).forEach((feat) => {
+                    const g = feat.geometry;
+                    if (!g) return;
+                    if (g.type === 'Polygon' && Array.isArray(g.coordinates) && g.coordinates[0]) {
+                        polyRings.push({ ring: g.coordinates[0], props: feat.properties || {} });
+                    } else if (g.type === 'MultiPolygon' && Array.isArray(g.coordinates)) {
+                        g.coordinates.forEach(pCoords => {
+                            if (pCoords && pCoords[0]) {
+                                polyRings.push({ ring: pCoords[0], props: feat.properties || {} });
+                            }
+                        });
+                    }
+                });
+
+                polyRings.forEach((item, idx) => {
+                    const pts = item.ring
+                        .filter(c => Array.isArray(c) && c.length >= 2)
+                        .map(c => [Number(c[1]), Number(c[0])]);
+                    if (pts.length > 3) {
+                        const first = pts[0];
+                        const last = pts[pts.length - 1];
+                        if (Math.abs(first[0] - last[0]) < 1e-9 && Math.abs(first[1] - last[1]) < 1e-9) {
+                            pts.pop();
+                        }
+                    }
+                    if (pts.length >= 3) {
+                        const polyName = extractPolygonName(item.props, polygons.length + idx + 1);
+                        createPolygonObject(pts, polyName);
+                        importedCount++;
+                    }
+                });
+
+                if (importedCount > 0) {
+                    showToast(`✓ 已匯入 ${importedCount} 個可編輯多邊形`);
+                } else {
+                    showToast('⚠️ 檔案中未包含有效的 Polygon 多邊形');
+                }
+            } catch (err) {
+                console.error('匯入多邊形失敗:', err);
+                showToast('❌ 匯入多邊形失敗：' + err.message);
+            }
+        };
+        reader.readAsText(file);
+        event.target.value = '';
+        return;
+    }
+
+    if (fileName.endsWith('.zip')) {
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            try {
+                const geojson = await shp(e.target.result);
+                const normalized = normalizeGeoJSON(geojson);
+                const converted = convertGeoJSONToWGS84IfNeeded(normalized).data;
+
+                let importedCount = 0;
+                const polyRings = [];
+
+                (converted.features || []).forEach((feat) => {
+                    const g = feat.geometry;
+                    if (!g) return;
+                    if (g.type === 'Polygon' && Array.isArray(g.coordinates) && g.coordinates[0]) {
+                        polyRings.push({ ring: g.coordinates[0], props: feat.properties || {} });
+                    } else if (g.type === 'MultiPolygon' && Array.isArray(g.coordinates)) {
+                        g.coordinates.forEach(pCoords => {
+                            if (pCoords && pCoords[0]) {
+                                polyRings.push({ ring: pCoords[0], props: feat.properties || {} });
+                            }
+                        });
+                    }
+                });
+
+                polyRings.forEach((item, idx) => {
+                    const pts = item.ring
+                        .filter(c => Array.isArray(c) && c.length >= 2)
+                        .map(c => [Number(c[1]), Number(c[0])]);
+                    if (pts.length > 3) {
+                        const first = pts[0];
+                        const last = pts[pts.length - 1];
+                        if (Math.abs(first[0] - last[0]) < 1e-9 && Math.abs(first[1] - last[1]) < 1e-9) {
+                            pts.pop();
+                        }
+                    }
+                    if (pts.length >= 3) {
+                        const polyName = extractPolygonName(item.props, polygons.length + idx + 1);
+                        createPolygonObject(pts, polyName);
+                        importedCount++;
+                    }
+                });
+
+                if (importedCount > 0) {
+                    showToast(`✓ 已從 SHP 匯入 ${importedCount} 個可編輯多邊形`);
+                } else {
+                    showToast('⚠️ SHP 中未包含有效的 Polygon 多邊形');
+                }
+            } catch (err) {
+                console.error('SHP 匯入失敗:', err);
+                showToast('❌ SHP 匯入失敗：' + err.message);
+            }
+        };
+        reader.readAsArrayBuffer(file);
+        event.target.value = '';
+        return;
+    }
+
+    showToast('⚠️ 請選擇 .zip、.geojson 或 .json 多邊形檔案');
+    event.target.value = '';
+}
+
+(function initResultPanelDrag() {
+    let isDragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const header = document.getElementById('resultHeader');
+        const panel = document.getElementById('resultPanel');
+        if (!header || !panel) return;
+
+        header.addEventListener('mousedown', (e) => {
+            if (e.target.tagName === 'BUTTON') return;
+            isDragging = true;
+            const rect = panel.getBoundingClientRect();
+            offsetX = e.clientX - rect.left;
+            offsetY = e.clientY - rect.top;
+            panel.style.right = 'auto';
+            panel.style.bottom = 'auto';
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            panel.style.left = (e.clientX - offsetX) + 'px';
+            panel.style.top = (e.clientY - offsetY) + 'px';
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+    });
+})();
+
+function toggleFacilityCategory(categoryName) {
+    const header = document.querySelector(
+        `.facility-category-header[onclick="toggleFacilityCategory('${categoryName}')"]`
+    );
+    const content = document.getElementById('facility-' + categoryName);
+    if (!header || !content) return;
+    header.classList.toggle('active');
+    content.classList.toggle('open');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initDeviceMode();
+    initLayerControls();
+    initGeoJSONEvents(map);
+    renderPolygonList();
+    syncPlanningLayersRegistry();
+    applyPlanningLayerZOrder();
+    renderPlanningLayerManager();
+});
+
+window.addEventListener('resize', () => {
+    const oldMode = deviceMode;
+    initDeviceMode();
+    if (oldMode !== deviceMode) {
+        setTimeout(() => {
+            map.invalidateSize();
+        }, 300);
+    }
+});
 </script>
 
-<!-- ========== 一鍵匯出／列印 PDF 專用報表容器 ========== -->
+
+<!-- ========== 一鍵匯出／列印 PDF 專屬報表容器（平時隱藏，列印時自動展開） ========== -->
 <div id="printReportContainer" aria-hidden="true">
     <div class="print-header">
         <div class="print-header-title">
             <h1>🗺️ 區段勘查分析報告</h1>
-            <p>區段勘查小幫手 v1.1.6 · 基於 OpenStreetMap、NLSC 與新北市政府地理圖資</p>
+            <p>區段勘查小幫手 v1.1.6 — 地圖快照、圖例與周邊設施距離分析</p>
         </div>
         <div class="print-meta">
-            <div><strong>列印時間：</strong><span id="printTimestamp">-</span></div>
-            <div><strong>查詢中心：</strong><span id="printCenterCoord">-</span></div>
-            <div><strong>查詢半徑：</strong><span id="printRadius">-</span> m｜<strong>縮放層級：</strong><span id="printZoom">-</span></div>
+            <div><strong>產出時間：</strong><span id="printTimestamp">-</span></div>
+            <div><strong>勘查中心：</strong><span id="printCenterCoord">-</span></div>
+            <div><strong>查詢半徑：</strong><span id="printRadius">-</span> m｜<strong>縮放等級：</strong><span id="printZoom">-</span></div>
         </div>
     </div>
 
     <div class="print-section-title">一、勘查範圍地圖快照</div>
     <div id="printMapBox" class="print-map-box">
-        <div class="print-map-fallback">正在產生高解析地圖快照...</div>
+        <div class="print-map-fallback">正在準備地圖快照...</div>
     </div>
 
-    <div class="print-section-title">二、地圖圖例說明</div>
+    <div class="print-section-title">二、地圖圖例說明（底圖：<span id="printBasemapName">NLSC 電子地圖</span>）</div>
     <div id="printLegendGrid" class="print-legend-grid"></div>
 
-    <div id="printPolygonSection" style="display:none;">
-        <div class="print-section-title">三、繪製／匯入多邊形範圍摘要</div>
+    <div id="printPolygonSection" style="display: none;">
+        <div class="print-section-title">三、繪製／匯入區段範圍摘要</div>
         <table class="print-table">
             <thead>
                 <tr>
                     <th>範圍名稱</th>
                     <th>面積 (m²)</th>
                     <th>面積 (ha)</th>
-                    <th>中心點座標 (緯度, 經度)</th>
+                    <th>中心座標 (緯度, 經度)</th>
                 </tr>
             </thead>
             <tbody id="printPolygonBody"></tbody>
@@ -8139,32 +8344,33 @@ console.log('✓ 區段勘查小幫手 v1.1.6 已初始化');
     <table class="print-table">
         <thead>
             <tr>
-                <th style="width:44px;">項次</th>
+                <th style="width: 42px;">#</th>
                 <th>設施名稱</th>
-                <th style="width:105px;">類型</th>
-                <th style="width:110px;">直線距離</th>
-                <th style="width:115px;">行車距離</th>
-                <th style="width:115px;">步行距離</th>
+                <th>類型</th>
+                <th>直線距離</th>
+                <th>路線距離</th>
+                <th>步行距離</th>
             </tr>
         </thead>
         <tbody id="printDataTableBody"></tbody>
     </table>
 
     <div class="print-footer">
-        <div>底圖來源：<span id="printBasemapName">NLSC 電子地圖</span></div>
-        <div>© OpenStreetMap contributors (ODbL) · © NLSC · MIT License</div>
+        <span>資料來源：© OpenStreetMap / © 內政部國土測繪中心 (NLSC) / © 新北市政府</span>
+        <span>授權：ODbL 1.0 + MIT License</span>
     </div>
 </div>
 
-<!-- ========== iPad / 行動裝置列印就緒提示列 ========== -->
-<div id="ipadPrintReadyBar" role="dialog" aria-live="polite" aria-label="列印報表就緒">
+
+<!-- ========== iPad / 行動裝置直接列印確認列 ========== -->
+<div id="ipadPrintReadyBar" role="dialog" aria-label="列印報表就緒">
     <div class="ipad-print-msg">
-        <strong>📄 報表與地圖已整理完成</strong><br/>
-        請點選「立即列印」開啟系統列印面板（可選擇「儲存為 PDF」）。
+        <strong>📄 PDF 報表已整理完成</strong><br>
+        請點選「立即列印」開啟系統列印面板（可選擇「列印」或「儲存為 PDF」）。
     </div>
     <div class="ipad-print-actions">
         <button id="ipadConfirmPrintBtn" type="button" onclick="triggerDirectPrint()">🖨️ 立即列印</button>
-        <button id="ipadCancelPrintBtn" type="button" onclick="hideIpadPrintReadyBar()">✕</button>
+        <button id="ipadCancelPrintBtn" type="button" onclick="hideIpadPrintReadyBar()">關閉</button>
     </div>
 </div>
 
