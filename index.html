@@ -3742,65 +3742,73 @@ function populatePrintReportData() {
 async function captureMapSnapshotForPrint() {
     const mapBox = document.getElementById('printMapBox');
     const mapEl = document.getElementById('map');
-    if (!mapBox || !mapEl || typeof html2canvas !== 'function') {
-        if (mapBox) {
-            mapBox.innerHTML = '<div class="print-map-fallback">無法載入地圖擷取元件，請直接參閱下方圖例與數據表。</div>';
-        }
+    if (!mapBox || !mapEl) return;
+
+    if (typeof html2canvas !== 'function') {
+        mapBox.innerHTML = '<div class="print-map-fallback">無法載入地圖擷取元件，請直接參閱下方圖例與數據表。</div>';
         return;
     }
 
-    const withTimeout = (promise, ms = 4500) => {
-        return Promise.race([
-            promise,
-            new Promise((_, reject) => setTimeout(() => reject(new Error('地圖截圖逾時')), ms))
-        ]);
-    };
+    const runWithTimeout = (promise, ms) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('html2canvas 逾時')), ms);
+        promise.then(
+            (val) => { clearTimeout(timer); resolve(val); },
+            (err) => { clearTimeout(timer); reject(err); }
+        );
+    });
 
-    const baseOptions = {
-        useCORS: true,
-        allowTaint: false,
-        backgroundColor: '#f8fafc',
-        scale: 1,
-        logging: false,
-        ignoreElements: (el) => {
-            if (!el || !el.classList) return false;
-            return (
-                el.classList.contains('leaflet-control-zoom') ||
-                el.classList.contains('leaflet-control-attribution')
-            );
-        }
+    const isIgnorableEl = (el) => {
+        if (!el || !el.classList) return false;
+        return (
+            el.classList.contains('leaflet-control-zoom') ||
+            el.classList.contains('leaflet-control-attribution')
+        );
     };
 
     try {
-        const canvas = await withTimeout(html2canvas(mapEl, baseOptions), 4500);
+        const canvas = await runWithTimeout(
+            html2canvas(mapEl, {
+                useCORS: true,
+                allowTaint: false,
+                backgroundColor: '#f8fafc',
+                scale: 1,
+                logging: false,
+                ignoreElements: isIgnorableEl
+            }),
+            4000
+        );
         const imgUrl = canvas.toDataURL('image/png');
         mapBox.innerHTML = `<img src="${imgUrl}" alt="區段勘查地圖快照">`;
+        return;
     } catch (err) {
-        console.warn('初次地圖截圖未完成，改用輕量備援模式擷取:', err);
-        try {
-            const fallbackCanvas = await withTimeout(html2canvas(mapEl, {
+        console.warn('初次地圖快照擷取未完成，改用備援模式:', err);
+    }
+
+    try {
+        const fallbackCanvas = await runWithTimeout(
+            html2canvas(mapEl, {
                 useCORS: false,
                 allowTaint: false,
                 backgroundColor: '#f1f5f9',
                 scale: 1,
                 logging: false,
                 ignoreElements: (el) => {
-                    if (!el) return false;
-                    const isTile = el.tagName === 'IMG' && el.classList && el.classList.contains('leaflet-tile');
-                    const isSvg = el.tagName === 'svg' || (el.closest && el.closest('.leaflet-overlay-pane svg'));
-                    return Boolean(isTile || isSvg);
+                    if (isIgnorableEl(el)) return true;
+                    return el.tagName === 'IMG' && el.classList && el.classList.contains('leaflet-tile');
                 }
-            }), 3000);
-            const imgUrl = fallbackCanvas.toDataURL('image/png');
-            mapBox.innerHTML = `
-                <img src="${imgUrl}" alt="勘查範圍與標記示意圖">
-                <div style="font-size:10px;color:#64748b;padding:4px 8px;background:#f8fafc;border-top:1px solid #e2e8f0;">
-                    註：已啟用快速備援截圖以確保順利列印，完整圖例與數據請參閱下方報表。
-                </div>
-            `;
-        } catch (e2) {
-            mapBox.innerHTML = '<div class="print-map-fallback">地圖畫面擷取逾時，已略過底圖快照並保留完整圖例與數據分析表。</div>';
-        }
+            }),
+            3000
+        );
+        const imgUrl = fallbackCanvas.toDataURL('image/png');
+        mapBox.innerHTML = `
+            <img src="${imgUrl}" alt="勘查範圍與標記示意圖">
+            <div style="font-size:10px;color:#64748b;padding:4px 8px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+                註：部分外部底圖圖磚因跨網域或逾時未嵌入，已保留勘查範圍多邊形、路線與設施定位標記。
+            </div>
+        `;
+    } catch (e2) {
+        console.warn('備援地圖快照亦未完成，改以文字與數據報表呈現:', e2);
+        mapBox.innerHTML = '<div class="print-map-fallback">地圖畫面擷取逾時，已略過快照並完整保留圖例與數據分析表。</div>';
     }
 }
 
@@ -3810,17 +3818,18 @@ function triggerDirectPrint() {
         if (typeof window.print === 'function') {
             window.print();
         } else {
-            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用瀏覽器選單的「列印」或「分享」');
+            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用瀏覽器選單列印或另存 PDF');
         }
     } catch (err) {
-        console.error('直接呼叫 window.print() 失敗:', err);
-        showToast('❌ 無法開啟列印視窗，若為內嵌預覽視窗請改以瀏覽器開啟 HTML 檔案');
+        console.error('呼叫 window.print() 失敗:', err);
+        showToast('❌ 無法開啟列印視窗，請改用瀏覽器選單或另存為 PDF');
     }
 }
 
 async function exportPrintPDF() {
     const printBtn = document.getElementById('printPdfBtn');
     const origText = printBtn ? printBtn.innerHTML : '🖨️ 匯出/列印 PDF';
+
     if (printBtn) {
         printBtn.disabled = true;
         printBtn.innerHTML = '⏳ 整理報表中...';
@@ -3838,14 +3847,21 @@ async function exportPrintPDF() {
             return;
         }
 
-        triggerDirectPrint();
+        try {
+            window.print();
+        } catch (printErr) {
+            console.warn('自動觸發 window.print() 失敗，改顯示列印確認列:', printErr);
+            showIpadPrintReadyBar();
+        }
     } catch (err) {
-        console.error('匯出/列印 PDF 失敗:', err);
-        showToast('❌ 整理報表時發生錯誤，仍嘗試開啟列印');
+        console.error('匯出/列印 PDF 發生錯誤:', err);
+        showToast('❌ 整理報表時發生異常，嘗試直接開啟列印');
         try {
             populatePrintReportData();
             window.print();
-        } catch (_) {}
+        } catch (_) {
+            showIpadPrintReadyBar();
+        }
     } finally {
         if (printBtn) {
             printBtn.disabled = false;
