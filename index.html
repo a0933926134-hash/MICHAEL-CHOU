@@ -3808,11 +3808,18 @@ function isIOSOrIPadDevice() {
     return isIOS || isIPadOS;
 }
 
-function showIpadPrintReadyBar() {
+function showIpadPrintReadyBar(message, buttonText = '🖨️ 立即列印', enabled = true) {
     const bar = document.getElementById('ipadPrintReadyBar');
-    if (bar) {
-        bar.classList.add('show');
+    const msg = bar?.querySelector('.ipad-print-msg');
+    const printBtn = document.getElementById('ipadConfirmPrintBtn');
+    if (msg && message) msg.innerHTML = message;
+    if (printBtn) {
+        printBtn.textContent = buttonText;
+        printBtn.disabled = !enabled;
+        printBtn.style.opacity = enabled ? '1' : '0.65';
+        printBtn.style.cursor = enabled ? 'pointer' : 'wait';
     }
+    if (bar) bar.classList.add('show');
 }
 
 function hideIpadPrintReadyBar() {
@@ -3843,40 +3850,66 @@ window.addEventListener('afterprint', () => {
 async function exportPrintPDF() {
     const printBtn = document.getElementById('printPdfBtn');
     const origText = printBtn ? printBtn.innerHTML : '';
+
+    // 先同步整理報表並立即顯示狀態，避免使用者點擊後畫面完全沒有反應。
     if (printBtn) {
         printBtn.disabled = true;
         printBtn.innerHTML = '⏳ 整理報表中...';
     }
-
-    showToast('🖨️ 正在整理地圖畫面、圖例與數據表格...');
+    showToast('🖨️ 正在整理列印報表，請稍候...');
+    showIpadPrintReadyBar(
+        '<strong>⏳ 正在整理報表</strong><br><span style="font-size:11px;opacity:0.9;">正在整理圖例、數據表與地圖快照…</span>',
+        '整理中…', false
+    );
 
     try {
         populatePrintReportData();
-        await captureMapSnapshotForPrint();
-        if (document.fonts?.ready) {
-            await Promise.race([
-                document.fonts.ready,
-                new Promise(resolve => setTimeout(resolve, 2500))
-            ]);
-        }
-
-        if (printBtn) {
-            printBtn.disabled = false;
-            printBtn.innerHTML = origText;
-        }
-
-        // 地圖擷取必須非同步完成；部分瀏覽器會因此封鎖後續自動列印。
-        // 統一改由使用者再點一次「立即列印」，確保 window.print() 由直接點擊觸發。
-        showIpadPrintReadyBar();
-        showToast('✅ 報表已備妥，請點選「立即列印」開啟列印視窗，並選擇另存為 PDF。');
     } catch (err) {
-        console.error('匯出/列印 PDF 失敗:', err);
-        showToast('❌ 產生列印報表時發生錯誤');
+        console.error('整理列印報表資料失敗:', err);
+        showIpadPrintReadyBar(
+            '<strong>⚠️ 報表資料整理遇到問題</strong><br><span style="font-size:11px;opacity:0.9;">仍可嘗試列印；請檢查瀏覽器主控台錯誤。</span>',
+            '仍要列印', true
+        );
         if (printBtn) {
             printBtn.disabled = false;
             printBtn.innerHTML = origText;
+        }
+        return;
+    }
+
+    // 地圖截圖屬非必要項目：限制等待時間，避免 html2canvas 或外部圖磚
+    // 無回應時卡住整個 PDF 流程。即使截圖失敗，圖例及數據表仍可列印。
+    let snapshotReady = false;
+    try {
+        await Promise.race([
+            captureMapSnapshotForPrint().then(() => { snapshotReady = true; }),
+            new Promise(resolve => setTimeout(resolve, 8000))
+        ]);
+    } catch (err) {
+        console.warn('地圖快照略過，改以文字與表格報表列印:', err);
+    }
+
+    if (!snapshotReady) {
+        const mapBox = document.getElementById('printMapBox');
+        if (mapBox) {
+            mapBox.innerHTML = '<div class="print-map-fallback">地圖快照未能於限定時間內完成；其餘圖例、勘查範圍摘要及距離分析表仍可正常列印。請確認地圖已載入後再試一次。</div>';
         }
     }
+
+    if (printBtn) {
+        printBtn.disabled = false;
+        printBtn.innerHTML = origText;
+    }
+
+    showIpadPrintReadyBar(
+        snapshotReady
+            ? '<strong>✅ 報表已整理完成</strong><br><span style="font-size:11px;opacity:0.9;">請點選「立即列印」，再選擇印表機或「另存為 PDF」。</span>'
+            : '<strong>✅ 報表已備妥（未包含地圖快照）</strong><br><span style="font-size:11px;opacity:0.9;">圖例與數據表可正常列印；請點選「立即列印」並選擇「另存為 PDF」。</span>',
+        '🖨️ 立即列印', true
+    );
+    showToast(snapshotReady
+        ? '✅ 報表已備妥，請點選「立即列印」。'
+        : '⚠️ 地圖快照逾時，已保留報表文字與表格，仍可列印。');
 }
 
 
@@ -8760,11 +8793,11 @@ document.addEventListener('DOMContentLoaded', () => {
 <!-- ========== iPad / 行動裝置直接點擊觸發 window.print() 確認列 ========== -->
 <div id="ipadPrintReadyBar" role="dialog" aria-label="列印報表確認">
     <div class="ipad-print-msg">
-        <strong>✅ 報表已整理完成</strong><br>
-        <span style="font-size:11px;opacity:0.9;">請點選右側按鈕開啟列印視窗（可另存為 PDF）</span>
+        <strong>⏳ 正在整理報表</strong><br>
+        <span style="font-size:11px;opacity:0.9;">請稍候…</span>
     </div>
     <div class="ipad-print-actions">
-        <button id="ipadConfirmPrintBtn" type="button" onclick="triggerDirectPrint()">🖨️ 立即列印</button>
+        <button id="ipadConfirmPrintBtn" type="button" onclick="triggerDirectPrint()" disabled>整理中…</button>
         <button id="ipadCancelPrintBtn" type="button" onclick="hideIpadPrintReadyBar()">✕</button>
     </div>
 </div>
