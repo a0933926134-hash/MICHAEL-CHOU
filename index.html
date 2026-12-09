@@ -2507,7 +2507,7 @@ body.mobile-mode .about-link-btn {
 
             <h3>v1.1.6 修正內容</h3>
             <ul>
-                <li><strong>修正範圍內標示</strong> - 直線距離及路線距離同時顯示「位於區段範圍內」</li>
+                <li><strong>修正範圍內標示</strong> - 直線距離及行車距離同時顯示「位於區段範圍內」</li>
                 <li><strong>優先使用門牌位置</strong> - 距離計算優先採用 addr:housenumber 標籤</li>
                 <li><strong>解決都市計畫圖層顯示</strong> - 新增自訂 WMS URL 功能，支援最新官方服務</li>
                 <li><strong>完整的 NLSC WMTS 圖層</strong> - 100% 穩定的官方圖層支援</li>
@@ -2581,7 +2581,7 @@ body.mobile-mode .about-link-btn {
                     </label>
                     <label class="distance-mode-option">
                         <input type="checkbox" id="chk-calc-route" checked>
-                        <span>路線距離</span>
+                        <span>行車距離</span>
                     </label>
                     <label class="distance-mode-option">
                         <input type="checkbox" id="chk-calc-walk" checked>
@@ -3049,7 +3049,7 @@ body.mobile-mode .about-link-btn {
                     <th onclick="sortResults('name')">名稱 ↕</th>
                     <th>類型</th>
                     <th onclick="sortResults('distance')">直線距離 ↕</th>
-                    <th onclick="sortResults('route')">路線距離 ↕</th>
+                    <th onclick="sortResults('route')">行車距離 ↕</th>
                     <th onclick="sortResults('walk')">步行距離 ↕</th>
                 </tr>
             </thead>
@@ -3059,7 +3059,7 @@ body.mobile-mode .about-link-btn {
 </div>
 
 <div id="routeCard" class="hidden">
-    <strong>🛣️ 路線距離</strong>
+    <strong>🛣️ 行車距離</strong>
     <div id="routeInfo" style="margin-top: 6px;">
         尚未計算
     </div>
@@ -3078,7 +3078,7 @@ body.mobile-mode .about-link-btn {
    ★ v1.1.6 修正版 (2026-08-12)
    
    主要修正：
-   1. 直線距離及路線距離範圍內同時顯示為「位於區段範圍內」
+   1. 直線距離及行車距離範圍內同時顯示為「位於區段範圍內」
    2. 距離計算優先使用門牌位置（addr:housenumber）
    3. 新增自訂 WMS 圖層功能，解決都市計畫圖層顯示問題
    4. 檢查地標是否在匯入多邊形範圍內（新增功能）
@@ -3699,7 +3699,7 @@ function populatePrintReportData() {
             const straightText = r.在範圍內
                 ? '位於區段範圍內'
                 : (r.直線距離顯示 === '未勾選' ? '未勾選' : `${r.直線距離顯示} m`);
-            const routeText = r.在範圍內 ? '位於區段範圍內' : (r.路線距離 || '-');
+            const routeText = r.在範圍內 ? '位於區段範圍內' : (r.行車距離 || '-');
             const walkText = r.在範圍內 ? '位於區段範圍內' : (r.步行距離 || '-');
             return `
                 <tr>
@@ -7547,7 +7547,7 @@ async function runQuery() {
 
     const distanceModes = getSelectedDistanceModes();
     if (!distanceModes.straight && !distanceModes.route && !distanceModes.walk) {
-        alert('請至少勾選一項距離計算項目（直線距離、路線距離、步行距離）');
+        alert('請至少勾選一項距離計算項目（直線距離、行車距離、步行距離）');
         return;
     }
 
@@ -7794,7 +7794,7 @@ async function runQuery() {
                 原始類型: origType,
                 直線距離: straightDistNumeric,
                 直線距離顯示: straightDistDisplay,
-                路線距離: routeDistDisplay,
+                行車距離: routeDistDisplay,
                 步行距離: walkDistDisplay,
                 在範圍內: isInZone,
                 緯度: lat,
@@ -7850,7 +7850,7 @@ function renderResultTable() {
 
         const routeCellHtml = item.在範圍內
             ? `<span class="in-zone-cell">位於區段範圍內</span>`
-            : `${escapeHtml(String(item.路線距離))}`;
+            : `${escapeHtml(String(item.行車距離))}`;
 
         const walkCellHtml = item.在範圍內
             ? `<span class="in-zone-cell">位於區段範圍內</span>`
@@ -7948,8 +7948,8 @@ function sortResults(field) {
             if (a.在範圍內 && !b.在範圍內) return asc ? -1 : 1;
             if (!a.在範圍內 && b.在範圍內) return asc ? 1 : -1;
             if (a.在範圍內 && b.在範圍內) return 0;
-            const dA = parseFloat(a.路線距離) || 999999;
-            const dB = parseFloat(b.路線距離) || 999999;
+            const dA = parseFloat(a.行車距離) || 999999;
+            const dB = parseFloat(b.行車距離) || 999999;
             return asc ? dA - dB : dB - dA;
         } else if (field === 'walk') {
             if (a.在範圍內 && !b.在範圍內) return asc ? -1 : 1;
@@ -7972,7 +7972,7 @@ function exportExcel() {
     }
 
     const wsData = [
-        ['名稱', '類型', '直線距離 (m)', '路線距離', '步行距離', '緯度', '經度']
+        ['名稱', '類型', '直線距離 (m)', '行車距離', '步行距離', '緯度', '經度']
     ];
 
     results.forEach(item => {
@@ -7980,7 +7980,7 @@ function exportExcel() {
             item.名稱,
             item.類型,
             item.在範圍內 ? '位於區段範圍內' : item.直線距離顯示,
-            item.在範圍內 ? '位於區段範圍內' : item.路線距離,
+            item.在範圍內 ? '位於區段範圍內' : item.行車距離,
             item.在範圍內 ? '位於區段範圍內' : item.步行距離,
             item.緯度,
             item.經度
@@ -8348,7 +8348,7 @@ window.addEventListener('resize', () => {
                 <th>設施名稱</th>
                 <th>類型</th>
                 <th>直線距離</th>
-                <th>路線距離</th>
+                <th>行車距離</th>
                 <th>步行距離</th>
             </tr>
         </thead>
