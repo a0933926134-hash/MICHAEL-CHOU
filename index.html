@@ -3811,7 +3811,50 @@ async function captureMapSnapshotForPrint() {
         mapBox.innerHTML = '<div class="print-map-fallback">地圖畫面擷取逾時，已略過快照並完整保留圖例與數據分析表。</div>';
     }
 }
+function isIOSOrIPadDevice() {
+    const ua = navigator.userAgent || '';
+    const isAppleMobile = /iPad|iPhone|iPod/.test(ua);
+    const isIPadOSDesktopMode = (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    return isAppleMobile || isIPadOSDesktopMode;
+}
 
+function showIpadPrintReadyBar() {
+    const bar = document.getElementById('ipadPrintReadyBar');
+    if (!bar) return;
+
+    const msgEl = bar.querySelector('.ipad-print-msg');
+    const confirmBtn = document.getElementById('ipadConfirmPrintBtn');
+
+    if (msgEl) {
+        msgEl.innerHTML = '<strong>✅ 列印報表已備妥</strong><br><span style="font-size:11px;opacity:0.9;">請點選右側「立即列印」開啟列印／儲存 PDF 面板</span>';
+    }
+    if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '🖨️ 立即列印';
+    }
+    bar.classList.add('show');
+}
+
+function hideIpadPrintReadyBar() {
+    const bar = document.getElementById('ipadPrintReadyBar');
+    if (bar) {
+        bar.classList.remove('show');
+    }
+}
+
+function triggerDirectPrint() {
+    hideIpadPrintReadyBar();
+    try {
+        if (typeof window.print === 'function') {
+            window.print();
+        } else {
+            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用瀏覽器選單列印或另存 PDF');
+        }
+    } catch (err) {
+        console.error('呼叫 window.print() 失敗:', err);
+        showToast('❌ 無法開啟列印視窗，請改用瀏覽器選單或另存為 PDF');
+    }
+}
 function triggerDirectPrint() {
     hideIpadPrintReadyBar();
     try {
