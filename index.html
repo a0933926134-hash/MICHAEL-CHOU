@@ -3742,90 +3742,65 @@ function populatePrintReportData() {
 async function captureMapSnapshotForPrint() {
     const mapBox = document.getElementById('printMapBox');
     const mapEl = document.getElementById('map');
-    if (!mapBox) return;
-    if (!mapEl || typeof html2canvas !== 'function') {
-        mapBox.innerHTML = '<div class="print-map-fallback">無法載入地圖擷取元件，請直接參閱下方圖例與數據表。</div>';
+    if (!mapBox || !mapEl || typeof html2canvas !== 'function') {
+        if (mapBox) {
+            mapBox.innerHTML = '<div class="print-map-fallback">無法載入地圖擷取元件，請直接參閱下方圖例與數據表。</div>';
+        }
         return;
     }
 
-    try {
-        // 確保 Leaflet 已完成尺寸更新，避免截圖空白或只擷取部分地圖。
-        try {
-            if (typeof map !== 'undefined' && map) map.invalidateSize({ pan: false });
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        } catch (_) {}
+    const withTimeout = (promise, ms = 4500) => {
+        return Promise.race([
+            promise,
+            new Promise((_, reject) => setTimeout(() => reject(new Error('地圖截圖逾時')), ms))
+        ]);
+    };
 
-        const canvas = await html2canvas(mapEl, {
-            useCORS: true,
-            allowTaint: false,
-            backgroundColor: '#f8fafc',
-            scale: 1,
-            logging: false,
-            imageTimeout: 7000,
-            ignoreElements: (el) => {
-                return el.classList && (
-                    el.classList.contains('leaflet-control-zoom') ||
-                    el.classList.contains('leaflet-control-attribution')
-                );
-            }
-        });
+    const baseOptions = {
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: '#f8fafc',
+        scale: 1,
+        logging: false,
+        ignoreElements: (el) => {
+            if (!el || !el.classList) return false;
+            return (
+                el.classList.contains('leaflet-control-zoom') ||
+                el.classList.contains('leaflet-control-attribution')
+            );
+        }
+    };
+
+    try {
+        const canvas = await withTimeout(html2canvas(mapEl, baseOptions), 4500);
         const imgUrl = canvas.toDataURL('image/png');
         mapBox.innerHTML = `<img src="${imgUrl}" alt="區段勘查地圖快照">`;
     } catch (err) {
-        console.warn('地圖截圖受限於外部圖磚 CORS 政策，改用向量與標記備援擷取:', err);
+        console.warn('初次地圖截圖未完成，改用輕量備援模式擷取:', err);
         try {
-            const fallbackCanvas = await html2canvas(mapEl, {
-                useCORS: true,
+            const fallbackCanvas = await withTimeout(html2canvas(mapEl, {
+                useCORS: false,
                 allowTaint: false,
                 backgroundColor: '#f1f5f9',
                 scale: 1,
                 logging: false,
-                imageTimeout: 5000,
                 ignoreElements: (el) => {
-                    // 外部底圖常不允許跨網域讀取；備援時略過圖磚，
-                    // 保留 Leaflet 向量圖層、範圍、路線與設施標記。
-                    return el.tagName === 'IMG' &&
-                        (el.classList?.contains('leaflet-tile') || el.closest('.leaflet-tile'));
+                    if (!el) return false;
+                    const isTile = el.tagName === 'IMG' && el.classList && el.classList.contains('leaflet-tile');
+                    const isSvg = el.tagName === 'svg' || (el.closest && el.closest('.leaflet-overlay-pane svg'));
+                    return Boolean(isTile || isSvg);
                 }
-            });
+            }), 3000);
             const imgUrl = fallbackCanvas.toDataURL('image/png');
             mapBox.innerHTML = `
                 <img src="${imgUrl}" alt="勘查範圍與標記示意圖">
                 <div style="font-size:10px;color:#64748b;padding:4px 8px;background:#f8fafc;border-top:1px solid #e2e8f0;">
-                    註：部分外部底圖圖磚因伺服器跨網域限制未嵌入，已完整保留勘查範圍多邊形、路線與設施定位標記。
+                    註：已啟用快速備援截圖以確保順利列印，完整圖例與數據請參閱下方報表。
                 </div>
             `;
         } catch (e2) {
-            mapBox.innerHTML = '<div class="print-map-fallback">地圖畫面擷取失敗，請參閱下方完整圖例與數據分析表。</div>';
+            mapBox.innerHTML = '<div class="print-map-fallback">地圖畫面擷取逾時，已略過底圖快照並保留完整圖例與數據分析表。</div>';
         }
-    }
-}
-
-function isIOSOrIPadDevice() {
-    const ua = navigator.userAgent || '';
-    const isIOS = /iPad|iPhone|iPod/.test(ua);
-    const isIPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-    return isIOS || isIPadOS;
-}
-
-function showIpadPrintReadyBar(message, buttonText = '🖨️ 立即列印', enabled = true) {
-    const bar = document.getElementById('ipadPrintReadyBar');
-    const msg = bar?.querySelector('.ipad-print-msg');
-    const printBtn = document.getElementById('ipadConfirmPrintBtn');
-    if (msg && message) msg.innerHTML = message;
-    if (printBtn) {
-        printBtn.textContent = buttonText;
-        printBtn.disabled = !enabled;
-        printBtn.style.opacity = enabled ? '1' : '0.65';
-        printBtn.style.cursor = enabled ? 'pointer' : 'wait';
-    }
-    if (bar) bar.classList.add('show');
-}
-
-function hideIpadPrintReadyBar() {
-    const bar = document.getElementById('ipadPrintReadyBar');
-    if (bar) {
-        bar.classList.remove('show');
     }
 }
 
@@ -3835,81 +3810,48 @@ function triggerDirectPrint() {
         if (typeof window.print === 'function') {
             window.print();
         } else {
-            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用分享選單或另存功能');
+            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用瀏覽器選單的「列印」或「分享」');
         }
     } catch (err) {
         console.error('直接呼叫 window.print() 失敗:', err);
-        showToast('❌ 無法開啟列印視窗，請檢查瀏覽器設定');
+        showToast('❌ 無法開啟列印視窗，若為內嵌預覽視窗請改以瀏覽器開啟 HTML 檔案');
     }
 }
 
-window.addEventListener('afterprint', () => {
-    hideIpadPrintReadyBar();
-});
-
 async function exportPrintPDF() {
     const printBtn = document.getElementById('printPdfBtn');
-    const origText = printBtn ? printBtn.innerHTML : '';
-
-    // 先同步整理報表並立即顯示狀態，避免使用者點擊後畫面完全沒有反應。
+    const origText = printBtn ? printBtn.innerHTML : '🖨️ 匯出/列印 PDF';
     if (printBtn) {
         printBtn.disabled = true;
         printBtn.innerHTML = '⏳ 整理報表中...';
     }
-    showToast('🖨️ 正在整理列印報表，請稍候...');
-    showIpadPrintReadyBar(
-        '<strong>⏳ 正在整理報表</strong><br><span style="font-size:11px;opacity:0.9;">正在整理圖例、數據表與地圖快照…</span>',
-        '整理中…', false
-    );
+
+    showToast('🖨️ 正在整理地圖畫面、圖例與數據表格...');
 
     try {
         populatePrintReportData();
+        await captureMapSnapshotForPrint();
+
+        if (isIOSOrIPadDevice()) {
+            showIpadPrintReadyBar();
+            showToast('✅ 報表已備妥，請點選下方「立即列印」開啟列印面板');
+            return;
+        }
+
+        triggerDirectPrint();
     } catch (err) {
-        console.error('整理列印報表資料失敗:', err);
-        showIpadPrintReadyBar(
-            '<strong>⚠️ 報表資料整理遇到問題</strong><br><span style="font-size:11px;opacity:0.9;">仍可嘗試列印；請檢查瀏覽器主控台錯誤。</span>',
-            '仍要列印', true
-        );
+        console.error('匯出/列印 PDF 失敗:', err);
+        showToast('❌ 整理報表時發生錯誤，仍嘗試開啟列印');
+        try {
+            populatePrintReportData();
+            window.print();
+        } catch (_) {}
+    } finally {
         if (printBtn) {
             printBtn.disabled = false;
             printBtn.innerHTML = origText;
         }
-        return;
     }
-
-    // 地圖截圖屬非必要項目：限制等待時間，避免 html2canvas 或外部圖磚
-    // 無回應時卡住整個 PDF 流程。即使截圖失敗，圖例及數據表仍可列印。
-    let snapshotReady = false;
-    try {
-        await Promise.race([
-            captureMapSnapshotForPrint().then(() => { snapshotReady = true; }),
-            new Promise(resolve => setTimeout(resolve, 8000))
-        ]);
-    } catch (err) {
-        console.warn('地圖快照略過，改以文字與表格報表列印:', err);
-    }
-
-    if (!snapshotReady) {
-        const mapBox = document.getElementById('printMapBox');
-        if (mapBox) {
-            mapBox.innerHTML = '<div class="print-map-fallback">地圖快照未能於限定時間內完成；其餘圖例、勘查範圍摘要及距離分析表仍可正常列印。請確認地圖已載入後再試一次。</div>';
-        }
-    }
-
-    if (printBtn) {
-        printBtn.disabled = false;
-        printBtn.innerHTML = origText;
-    }
-
-    showIpadPrintReadyBar(
-        snapshotReady
-            ? '<strong>✅ 報表已整理完成</strong><br><span style="font-size:11px;opacity:0.9;">請點選「立即列印」，再選擇印表機或「另存為 PDF」。</span>'
-            : '<strong>✅ 報表已備妥（未包含地圖快照）</strong><br><span style="font-size:11px;opacity:0.9;">圖例與數據表可正常列印；請點選「立即列印」並選擇「另存為 PDF」。</span>',
-        '🖨️ 立即列印', true
-    );
-    showToast(snapshotReady
-        ? '✅ 報表已備妥，請點選「立即列印」。'
-        : '⚠️ 地圖快照逾時，已保留報表文字與表格，仍可列印。');
 }
 
 
