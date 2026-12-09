@@ -7455,7 +7455,7 @@ async function getWalkingDistance(to, straightDistance, isInZone, drawOnMap = fa
     return fallbackText;
 }
 
-// ========== 多組 Overpass 備援伺服器核心查詢函式（8秒快速逾時切換） ==========
+// ========== 多組 Overpass 備援伺服器核心查詢函式（5.5秒快速逾時切換，不重複拖慢） ==========
 const MAIN_OVERPASS_ENDPOINTS = [
     { name: 'Overpass 主站 (de)', url: 'https://overpass-api.de/api/interpreter' },
     { name: 'Overpass 備援 1 (kumi)', url: 'https://overpass.kumi.systems/api/interpreter' },
@@ -7465,60 +7465,53 @@ const MAIN_OVERPASS_ENDPOINTS = [
 
 let preferredOverpassEndpointIdx = 0;
 
-async function fetchOverpassWithFailover(query, timeoutMs = 8000, maxRounds = 2, onProgress = null) {
+async function fetchOverpassWithFailover(query, timeoutMs = 5500, onProgress = null) {
     let lastError = null;
     const totalServers = MAIN_OVERPASS_ENDPOINTS.length;
 
-    for (let round = 0; round < maxRounds; round++) {
-        for (let offset = 0; offset < totalServers; offset++) {
-            const idx = (preferredOverpassEndpointIdx + offset) % totalServers;
-            const endpoint = MAIN_OVERPASS_ENDPOINTS[idx];
+    for (let offset = 0; offset < totalServers; offset++) {
+        const idx = (preferredOverpassEndpointIdx + offset) % totalServers;
+        const endpoint = MAIN_OVERPASS_ENDPOINTS[idx];
 
-            if (typeof onProgress === 'function') {
-                onProgress(`${endpoint.name}${round > 0 ? ` (第${round + 1}輪)` : ''}`);
-            }
-
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-            try {
-                const resp = await fetch(endpoint.url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-                    body: 'data=' + encodeURIComponent(query),
-                    signal: controller.signal
-                });
-
-                if (!resp.ok) {
-                    throw new Error(`HTTP ${resp.status} (${endpoint.name})`);
-                }
-
-                const text = await resp.text();
-                if (text.trim().startsWith('<')) {
-                    throw new Error(`伺服器忙碌回傳 XML (${endpoint.name})`);
-                }
-
-                const data = JSON.parse(text);
-                if (!data || !Array.isArray(data.elements)) {
-                    throw new Error(`Overpass 回傳格式異常 (${endpoint.name})`);
-                }
-
-                // 記住本次最快回應的節點，後續批次直接優先連線
-                preferredOverpassEndpointIdx = idx;
-                return { data, endpoint: endpoint.url, serverName: endpoint.name };
-            } catch (err) {
-                const isAbort = err && err.name === 'AbortError';
-                lastError = isAbort
-                    ? new Error(`逾時 ${timeoutMs / 1000}s (${endpoint.name})`)
-                    : err;
-                console.warn(`[Overpass Failover] 節點失敗 (${endpoint.name}):`, lastError.message || lastError);
-            } finally {
-                clearTimeout(timer);
-            }
+        if (typeof onProgress === 'function') {
+            onProgress(`${endpoint.name}`);
         }
 
-        if (round < maxRounds - 1) {
-            await new Promise(resolve => setTimeout(resolve, 250));
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+        try {
+            const resp = await fetch(endpoint.url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                body: 'data=' + encodeURIComponent(query),
+                signal: controller.signal
+            });
+
+            if (!resp.ok) {
+                throw new Error(`HTTP ${resp.status} (${endpoint.name})`);
+            }
+
+            const text = await resp.text();
+            if (text.trim().startsWith('<')) {
+                throw new Error(`伺服器忙碌回傳 XML (${endpoint.name})`);
+            }
+
+            const data = JSON.parse(text);
+            if (!data || !Array.isArray(data.elements)) {
+                throw new Error(`Overpass 回傳格式異常 (${endpoint.name})`);
+            }
+
+            preferredOverpassEndpointIdx = idx;
+            return { data, endpoint: endpoint.url, serverName: endpoint.name };
+        } catch (err) {
+            const isAbort = err && err.name === 'AbortError';
+            lastError = isAbort
+                ? new Error(`逾時 ${timeoutMs / 1000}s (${endpoint.name})`)
+                : err;
+            console.warn(`[Overpass Failover] 節點失敗 (${endpoint.name}):`, lastError.message || lastError);
+        } finally {
+            clearTimeout(timer);
         }
     }
 
@@ -7528,86 +7521,86 @@ async function fetchOverpassWithFailover(query, timeoutMs = 8000, maxRounds = 2,
 function buildTypeFiltersForSelectedTypes(selectedTypes, r, lat, lon) {
     const typeFilters = [];
     if (selectedTypes.includes('station')) {
-        typeFilters.push(`node["railway"~"station|halt"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["railway"~"station|halt"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["railway"~"station|halt"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["railway"~"station|halt"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('bus_stop')) {
-        typeFilters.push(`node["highway"="bus_stop"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["highway"="bus_stop"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('junction')) {
-        typeFilters.push(`node["highway"="motorway_junction"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["highway"="motorway_junction"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('school')) {
-        typeFilters.push(`node["amenity"~"school|university|college"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"~"school|university|college"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"~"school|university|college"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"~"school|university|college"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('market')) {
-        typeFilters.push(`node["amenity"="marketplace"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"="marketplace"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["shop"="supermarket"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["shop"="supermarket"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"="marketplace"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"="marketplace"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["shop"="supermarket"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["shop"="supermarket"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('park')) {
-        typeFilters.push(`node["leisure"="park"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["leisure"="park"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["leisure"="park"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["leisure"="park"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('tourism')) {
-        typeFilters.push(`node["tourism"~"attraction|viewpoint|museum|theme_park|zoo|aquarium|gallery"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["tourism"~"attraction|viewpoint|museum|theme_park|zoo|aquarium|gallery"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["tourism"~"attraction|viewpoint|museum|theme_park|zoo|aquarium|gallery"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["tourism"~"attraction|viewpoint|museum|theme_park|zoo|aquarium|gallery"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('parking')) {
-        typeFilters.push(`node["amenity"="parking"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"="parking"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"="parking"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"="parking"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('bank')) {
-        typeFilters.push(`node["amenity"~"bank|post_office|hospital|clinic|townhall"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"~"bank|post_office|hospital|clinic|townhall"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"~"bank|post_office|hospital|clinic|townhall"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"~"bank|post_office|hospital|clinic|townhall"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('gas')) {
-        typeFilters.push(`node["power"~"substation|tower"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["power"~"substation|tower"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["man_made"="gasometer"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["man_made"="gasometer"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["power"~"substation|tower"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["power"~"substation|tower"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["man_made"="gasometer"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["man_made"="gasometer"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('cemetery')) {
-        typeFilters.push(`node["landuse"="cemetery"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["landuse"="cemetery"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["amenity"~"crematorium|funeral_hall"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"~"crematorium|funeral_hall"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["landuse"="cemetery"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["landuse"="cemetery"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["amenity"~"crematorium|funeral_hall"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"~"crematorium|funeral_hall"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('waste_disposal')) {
-        typeFilters.push(`node["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["landuse"="landfill"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["landuse"="landfill"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"~"waste_disposal|waste_transfer_station|recycling"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["landuse"="landfill"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["landuse"="landfill"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('pollution')) {
-        typeFilters.push(`node["man_made"~"works|chimney|wastewater_plant|sewage_treatment_plant"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["man_made"~"works|chimney|wastewater_plant|sewage_treatment_plant"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["landuse"="industrial"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["landuse"="industrial"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["man_made"~"works|chimney|wastewater_plant|sewage_treatment_plant"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["man_made"~"works|chimney|wastewater_plant|sewage_treatment_plant"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["landuse"="industrial"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["landuse"="industrial"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('business_department_store')) {
-        typeFilters.push(`node["shop"~"department_store|mall"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["shop"~"department_store|mall"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["shop"~"department_store|mall"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["shop"~"department_store|mall"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('business_financial')) {
-        typeFilters.push(`node["amenity"~"bank|bureau_de_change|atm"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"~"bank|bureau_de_change|atm"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["office"~"financial|insurance|banking"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["office"~"financial|insurance|banking"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"~"bank|bureau_de_change|atm"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"~"bank|bureau_de_change|atm"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["office"~"financial|insurance|banking"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["office"~"financial|insurance|banking"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('business_entertainment')) {
-        typeFilters.push(`node["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["leisure"~"adult_gaming_centre|amusement_arcade|bowling_alley|dance|escape_game|sauna|water_park"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["leisure"~"adult_gaming_centre|amusement_arcade|bowling_alley|dance|escape_game|sauna|water_park"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"~"cinema|theatre|nightclub|casino|karaoke"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["leisure"~"adult_gaming_centre|amusement_arcade|bowling_alley|dance|escape_game|sauna|water_park"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["leisure"~"adult_gaming_centre|amusement_arcade|bowling_alley|dance|escape_game|sauna|water_park"](around:${r},${lat},${lon});`);
     }
     if (selectedTypes.includes('business_exhibition_hotel')) {
-        typeFilters.push(`node["amenity"="conference_centre"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["amenity"="conference_centre"](around:${r},${lat},${lon})`);
-        typeFilters.push(`node["tourism"~"hotel|resort|guest_house|hostel|motel"](around:${r},${lat},${lon})`);
-        typeFilters.push(`way["tourism"~"hotel|resort|guest_house|hostel|motel"](around:${r},${lat},${lon})`);
+        typeFilters.push(`node["amenity"="conference_centre"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["amenity"="conference_centre"](around:${r},${lat},${lon});`);
+        typeFilters.push(`node["tourism"~"hotel|resort|guest_house|hostel|motel"](around:${r},${lat},${lon});`);
+        typeFilters.push(`way["tourism"~"hotel|resort|guest_house|hostel|motel"](around:${r},${lat},${lon});`);
     }
     return typeFilters;
 }
@@ -7665,9 +7658,9 @@ async function runQuery() {
     queryBtn.innerText = '⏳ 準備分批查詢...';
 
     try {
-        // 1. 將條件依每批最多 4 條語句切分，降低單次 Overpass 負載
+        // 每批最多 3 條語句，降低單次 Overpass 負載
         const typeFilters = buildTypeFiltersForSelectedTypes(selectedTypes, r, origin[0], origin[1]);
-        const BATCH_SIZE = 4;
+        const BATCH_SIZE = 3;
         const batches = [];
         for (let i = 0; i < typeFilters.length; i += BATCH_SIZE) {
             batches.push(typeFilters.slice(i, i + BATCH_SIZE));
@@ -7676,18 +7669,16 @@ async function runQuery() {
         const uniqueElementsMap = new Map();
         let failedBatches = 0;
 
-        // 2. 分批發送查詢（單次 8 秒逾時，逾時立即切換下一個備援伺服器）
         for (let bIdx = 0; bIdx < batches.length; bIdx++) {
             const batchClauses = batches[bIdx];
-            const overpassQuery = `[out:json][timeout:8];(${batchClauses.join(';')};);out center qt;`;
+            const overpassQuery = `[out:json][timeout:6];(${batchClauses.join('')});out center qt;`;
 
             try {
                 const { data, serverName } = await fetchOverpassWithFailover(
                     overpassQuery,
-                    8500,
-                    2,
+                    5500,
                     (nodeLabel) => {
-                        queryBtn.innerText = `⏳ 查詢中 (${bIdx + 1}/${batches.length}) ${nodeLabel}...`;
+                        queryBtn.innerText = `⏳ (${bIdx + 1}/${batches.length}) ${nodeLabel}`;
                     }
                 );
                 console.log(`✓ 第 ${bIdx + 1}/${batches.length} 批查詢成功（節點：${serverName}）`);
@@ -7710,14 +7701,13 @@ async function runQuery() {
             renderResultTable();
             resultPanel.classList.remove('hidden');
             showToast(failedBatches > 0
-                ? '⚠️ 伺服器逾時且未取得設施資料，建議縮小查詢半徑後重試'
+                ? '⚠️ 目前 Overpass 伺服器回應較慢，建議先縮小半徑或少勾選幾類設施後再試'
                 : `ℹ️ 半徑 ${r}m 內未找到符合勾選條件的設施`);
             return;
         }
 
         queryBtn.innerText = `⏳ 解析 ${elementsList.length} 筆設施與計算距離...`;
 
-        // 3. 解析要素座標與分類（維持原有完整分類與交流道入口邏輯）
         const parsedItems = [];
         for (const el of elementsList) {
             let lat = el.lat;
@@ -7821,7 +7811,6 @@ async function runQuery() {
             });
         }
 
-        // 先依直線距離排序，並以 5 並發計算行車/步行距離，避免同時發送過多請求
         parsedItems.sort((a, b) => (a.isInZone ? 0 : a.straightDistance) - (b.isInZone ? 0 : b.straightDistance));
 
         if (distanceModes.walk && parsedItems.some(p => !p.isInZone)) {
@@ -7851,7 +7840,6 @@ async function runQuery() {
 
         await Promise.all(workers);
 
-        // 4. 寫入 results 與地圖標記
         for (const p of parsedItems) {
             const straightDistNumeric = p.isInZone ? 0 : (distanceModes.straight ? p.straightDistance : Infinity);
             const straightDistDisplay = p.isInZone
