@@ -3871,8 +3871,7 @@ function triggerDirectPrint() {
 
 async function exportPrintPDF() {
     const printBtn = document.getElementById('printPdfBtn');
-    const origText = printBtn ? printBtn.innerHTML : '🖨️ 匯出/列印 PDF';
-
+    const origText = printBtn ? printBtn.innerHTML : '';
     if (printBtn) {
         printBtn.disabled = true;
         printBtn.innerHTML = '⏳ 整理報表中...';
@@ -3884,34 +3883,33 @@ async function exportPrintPDF() {
         populatePrintReportData();
         await captureMapSnapshotForPrint();
 
+        if (printBtn) {
+            printBtn.disabled = false;
+            printBtn.innerHTML = origText;
+        }
+
         if (isIOSOrIPadDevice()) {
             showIpadPrintReadyBar();
-            showToast('✅ 報表已備妥，請點選下方「立即列印」開啟列印面板');
+            showToast('✅ 報表已備妥，請點選下方「立即列印」開啟 iPad 列印面板');
             return;
         }
 
         try {
             window.print();
         } catch (printErr) {
-            console.warn('自動觸發 window.print() 失敗，改顯示列印確認列:', printErr);
+            console.warn('自動觸發 window.print() 受限，改顯示手動列印按鈕:', printErr);
             showIpadPrintReadyBar();
         }
     } catch (err) {
-        console.error('匯出/列印 PDF 發生錯誤:', err);
-        showToast('❌ 整理報表時發生異常，嘗試直接開啟列印');
-        try {
-            populatePrintReportData();
-            window.print();
-        } catch (_) {
-            showIpadPrintReadyBar();
-        }
-    } finally {
+        console.error('匯出/列印 PDF 失敗:', err);
+        showToast('❌ 產生列印報表時發生錯誤');
         if (printBtn) {
             printBtn.disabled = false;
             printBtn.innerHTML = origText;
         }
     }
 }
+
 
 
 document.addEventListener('DOMContentLoaded', () => {
