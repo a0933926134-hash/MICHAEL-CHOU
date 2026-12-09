@@ -2216,7 +2216,6 @@ body.mobile-mode .about-link-btn {
     #routeCard,
     #statusBar,
     #geoLocationStatus,
-    #ipadPrintReadyBar,
     .about-link-btn,
     .modal,
     .toast,
@@ -3742,97 +3741,65 @@ function populatePrintReportData() {
 async function captureMapSnapshotForPrint() {
     const mapBox = document.getElementById('printMapBox');
     const mapEl = document.getElementById('map');
-    if (!mapBox || !mapEl) return;
-
-    if (typeof html2canvas !== 'function') {
+    if (!mapBox || !mapEl || typeof html2canvas !== 'function') {
         mapBox.innerHTML = '<div class="print-map-fallback">無法載入地圖擷取元件，請直接參閱下方圖例與數據表。</div>';
         return;
     }
 
-    const runWithTimeout = (promise, ms) => new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('html2canvas 逾時')), ms);
-        promise.then(
-            (val) => { clearTimeout(timer); resolve(val); },
-            (err) => { clearTimeout(timer); reject(err); }
-        );
-    });
-
-    const isIgnorableEl = (el) => {
-        if (!el || !el.classList) return false;
-        return (
-            el.classList.contains('leaflet-control-zoom') ||
-            el.classList.contains('leaflet-control-attribution')
-        );
-    };
-
     try {
-        const canvas = await runWithTimeout(
-            html2canvas(mapEl, {
-                useCORS: true,
-                allowTaint: false,
-                backgroundColor: '#f8fafc',
-                scale: 1,
-                logging: false,
-                ignoreElements: isIgnorableEl
-            }),
-            4000
-        );
+        const canvas = await html2canvas(mapEl, {
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: '#f8fafc',
+            scale: 1.5,
+            logging: false,
+            ignoreElements: (el) => {
+                return el.classList && (
+                    el.classList.contains('leaflet-control-zoom') ||
+                    el.classList.contains('leaflet-control-attribution')
+                );
+            }
+        });
         const imgUrl = canvas.toDataURL('image/png');
         mapBox.innerHTML = `<img src="${imgUrl}" alt="區段勘查地圖快照">`;
-        return;
     } catch (err) {
-        console.warn('初次地圖快照擷取未完成，改用備援模式:', err);
-    }
-
-    try {
-        const fallbackCanvas = await runWithTimeout(
-            html2canvas(mapEl, {
+        console.warn('地圖截圖受限於外部圖磚 CORS 政策，改用向量與標記備援擷取:', err);
+        try {
+            const fallbackCanvas = await html2canvas(mapEl, {
                 useCORS: false,
                 allowTaint: false,
                 backgroundColor: '#f1f5f9',
-                scale: 1,
+                scale: 1.5,
                 logging: false,
                 ignoreElements: (el) => {
-                    if (isIgnorableEl(el)) return true;
                     return el.tagName === 'IMG' && el.classList && el.classList.contains('leaflet-tile');
                 }
-            }),
-            3000
-        );
-        const imgUrl = fallbackCanvas.toDataURL('image/png');
-        mapBox.innerHTML = `
-            <img src="${imgUrl}" alt="勘查範圍與標記示意圖">
-            <div style="font-size:10px;color:#64748b;padding:4px 8px;background:#f8fafc;border-top:1px solid #e2e8f0;">
-                註：部分外部底圖圖磚因跨網域或逾時未嵌入，已保留勘查範圍多邊形、路線與設施定位標記。
-            </div>
-        `;
-    } catch (e2) {
-        console.warn('備援地圖快照亦未完成，改以文字與數據報表呈現:', e2);
-        mapBox.innerHTML = '<div class="print-map-fallback">地圖畫面擷取逾時，已略過快照並完整保留圖例與數據分析表。</div>';
+            });
+            const imgUrl = fallbackCanvas.toDataURL('image/png');
+            mapBox.innerHTML = `
+                <img src="${imgUrl}" alt="勘查範圍與標記示意圖">
+                <div style="font-size:10px;color:#64748b;padding:4px 8px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+                    註：部分外部底圖圖磚因伺服器跨網域限制未嵌入，已完整保留勘查範圍多邊形、路線與設施定位標記。
+                </div>
+            `;
+        } catch (e2) {
+            mapBox.innerHTML = '<div class="print-map-fallback">地圖畫面擷取失敗，請參閱下方完整圖例與數據分析表。</div>';
+        }
     }
 }
+
 function isIOSOrIPadDevice() {
     const ua = navigator.userAgent || '';
-    const isAppleMobile = /iPad|iPhone|iPod/.test(ua);
-    const isIPadOSDesktopMode = (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    return isAppleMobile || isIPadOSDesktopMode;
+    const isIOS = /iPad|iPhone|iPod/.test(ua);
+    const isIPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+    return isIOS || isIPadOS;
 }
 
 function showIpadPrintReadyBar() {
     const bar = document.getElementById('ipadPrintReadyBar');
-    if (!bar) return;
-
-    const msgEl = bar.querySelector('.ipad-print-msg');
-    const confirmBtn = document.getElementById('ipadConfirmPrintBtn');
-
-    if (msgEl) {
-        msgEl.innerHTML = '<strong>✅ 列印報表已備妥</strong><br><span style="font-size:11px;opacity:0.9;">請點選右側「立即列印」開啟列印／儲存 PDF 面板</span>';
+    if (bar) {
+        bar.classList.add('show');
     }
-    if (confirmBtn) {
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = '🖨️ 立即列印';
-    }
-    bar.classList.add('show');
 }
 
 function hideIpadPrintReadyBar() {
@@ -3848,26 +3815,17 @@ function triggerDirectPrint() {
         if (typeof window.print === 'function') {
             window.print();
         } else {
-            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用瀏覽器選單列印或另存 PDF');
+            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用分享選單或另存功能');
         }
     } catch (err) {
-        console.error('呼叫 window.print() 失敗:', err);
-        showToast('❌ 無法開啟列印視窗，請改用瀏覽器選單或另存為 PDF');
+        console.error('直接呼叫 window.print() 失敗:', err);
+        showToast('❌ 無法開啟列印視窗，請檢查瀏覽器設定');
     }
 }
-function triggerDirectPrint() {
+
+window.addEventListener('afterprint', () => {
     hideIpadPrintReadyBar();
-    try {
-        if (typeof window.print === 'function') {
-            window.print();
-        } else {
-            showToast('⚠️ 目前瀏覽器不支援直接列印，請使用瀏覽器選單列印或另存 PDF');
-        }
-    } catch (err) {
-        console.error('呼叫 window.print() 失敗:', err);
-        showToast('❌ 無法開啟列印視窗，請改用瀏覽器選單或另存為 PDF');
-    }
-}
+});
 
 async function exportPrintPDF() {
     const printBtn = document.getElementById('printPdfBtn');
@@ -3888,6 +3846,8 @@ async function exportPrintPDF() {
             printBtn.innerHTML = origText;
         }
 
+        // iPad / iOS 會封鎖非同步 await/setTimeout 之後的 window.print()，
+        // 改為顯示「立即列印」按鈕，由使用者直接點擊同步觸發 window.print()。
         if (isIOSOrIPadDevice()) {
             showIpadPrintReadyBar();
             showToast('✅ 報表已備妥，請點選下方「立即列印」開啟 iPad 列印面板');
@@ -3909,7 +3869,6 @@ async function exportPrintPDF() {
         }
     }
 }
-
 
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -7294,15 +7253,7 @@ async function getRouteDistance(to, straightDist, isJunction = false, isInZone =
     try {
         if (!origin) return null;
         let url = `https://router.project-osrm.org/route/v1/${profile}/${origin[1]},${origin[0]};${to[1]},${to[0]}?overview=false`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 12000);
-        let res;
-        try {
-            res = await fetch(url, { signal: controller.signal });
-        } finally {
-            clearTimeout(timeoutId);
-        }
-        if (!res.ok) throw new Error(`OSRM HTTP ${res.status}`);
+        const res = await fetch(url);
         const data = await res.json();
         if (data.routes && data.routes.length > 0) {
             return { value: Math.round(data.routes[0].distance), isFallback: false, msg: "" };
@@ -7322,16 +7273,17 @@ async function getWalkDistance(to, straightDist, isInZone = false) {
     if (!origin) return null;
 
     const cacheKey = `${origin[0].toFixed(5)},${origin[1].toFixed(5)}`;
-    // 使用查詢中心固定範圍建立一次步行路網，避免每換一筆設施
-    // 就因 bbox 改變而重新呼叫 Overpass、重新建圖。
-    const searchRadius = Math.max(500, Number(radiusInput?.value) || 1000);
-    const latPad = Math.max(0.015, (searchRadius / 111000) * 1.35 + 0.008);
-    const lonPad = latPad / Math.max(0.5, Math.cos(origin[0] * Math.PI / 180));
+    const minLat = Math.min(origin[0], to[0]);
+    const maxLat = Math.max(origin[0], to[0]);
+    const minLon = Math.min(origin[1], to[1]);
+    const maxLon = Math.max(origin[1], to[1]);
+    const padDeg = Math.max(0.012, (straightDist / 111000) * 0.6 + 0.005);
+
     const bbox = [
-        origin[0] - latPad,
-        origin[1] - lonPad,
-        origin[0] + latPad,
-        origin[1] + lonPad
+        minLat - padDeg,
+        minLon - padDeg,
+        maxLat + padDeg,
+        maxLon + padDeg
     ];
 
     function buildUndirectedRoadGraph(elements) {
@@ -7400,83 +7352,74 @@ async function getWalkDistance(to, straightDist, isInZone = false) {
 
     function shortestPathUndirected(graph, startId, endId) {
         if (startId === endId) return { distance: 0, pathNodes: [startId] };
+        const dist = new Map();
+        const prev = new Map();
+        const visited = new Set();
 
-        // 同一個查詢中心到多個設施：只從起點執行一次 Dijkstra，
-        // 後續設施直接查快取距離，避免每筆設施都重新掃描整張路網。
-        if (!graph._routeTrees) graph._routeTrees = new Map();
-        let tree = graph._routeTrees.get(startId);
+        // 簡易 Min-Heap 優先佇列
+        const heap = [[0, startId]];
+        dist.set(startId, 0);
 
-        if (!tree) {
-            const dist = new Map([[startId, 0]]);
-            const prev = new Map();
-            const visited = new Set();
-            const heap = [[0, startId]];
-
-            function pushHeap(item) {
-                heap.push(item);
-                let i = heap.length - 1;
-                while (i > 0) {
-                    const p = (i - 1) >> 1;
-                    if (heap[p][0] <= heap[i][0]) break;
-                    [heap[p], heap[i]] = [heap[i], heap[p]];
-                    i = p;
-                }
+        function pushHeap(item) {
+            heap.push(item);
+            let i = heap.length - 1;
+            while (i > 0) {
+                const p = (i - 1) >> 1;
+                if (heap[p][0] <= heap[i][0]) break;
+                [heap[p], heap[i]] = [heap[i], heap[p]];
+                i = p;
             }
-
-            function popHeap() {
-                if (!heap.length) return null;
-                const top = heap[0];
-                const last = heap.pop();
-                if (heap.length) {
-                    heap[0] = last;
-                    let i = 0;
-                    while (true) {
-                        const l = (i << 1) + 1;
-                        const r = l + 1;
-                        let smallest = i;
-                        if (l < heap.length && heap[l][0] < heap[smallest][0]) smallest = l;
-                        if (r < heap.length && heap[r][0] < heap[smallest][0]) smallest = r;
-                        if (smallest === i) break;
-                        [heap[i], heap[smallest]] = [heap[smallest], heap[i]];
-                        i = smallest;
-                    }
-                }
-                return top;
-            }
-
-            while (heap.length) {
-                const [d, u] = popHeap();
-                if (visited.has(u)) continue;
-                visited.add(u);
-
-                for (const edge of (graph.adj.get(u) || [])) {
-                    if (visited.has(edge.to)) continue;
-                    const nd = d + edge.weight;
-                    if (nd < (dist.get(edge.to) ?? Infinity)) {
-                        dist.set(edge.to, nd);
-                        prev.set(edge.to, u);
-                        pushHeap([nd, edge.to]);
-                    }
-                }
-            }
-
-            tree = { dist, prev };
-            graph._routeTrees.set(startId, tree);
         }
 
-        const distance = tree.dist.get(endId);
-        if (!Number.isFinite(distance)) return null;
-
-        const pathNodes = [];
-        let cur = endId;
-        while (cur !== undefined) {
-            pathNodes.push(cur);
-            if (cur === startId) break;
-            cur = tree.prev.get(cur);
+        function popHeap() {
+            if (heap.length === 0) return null;
+            const top = heap[0];
+            const last = heap.pop();
+            if (heap.length > 0) {
+                heap[0] = last;
+                let i = 0;
+                while (true) {
+                    let l = (i << 1) + 1;
+                    let r = l + 1;
+                    let smallest = i;
+                    if (l < heap.length && heap[l][0] < heap[smallest][0]) smallest = l;
+                    if (r < heap.length && heap[r][0] < heap[smallest][0]) smallest = r;
+                    if (smallest === i) break;
+                    [heap[i], heap[smallest]] = [heap[smallest], heap[i]];
+                    i = smallest;
+                }
+            }
+            return top;
         }
-        if (pathNodes[pathNodes.length - 1] !== startId) return null;
-        pathNodes.reverse();
-        return { distance, pathNodes };
+
+        while (heap.length > 0) {
+            const top = popHeap();
+            if (!top) break;
+            const [d, u] = top;
+            if (visited.has(u)) continue;
+            visited.add(u);
+            if (u === endId) {
+                const pathNodes = [];
+                let cur = endId;
+                while (cur !== undefined) {
+                    pathNodes.push(cur);
+                    cur = prev.get(cur);
+                }
+                pathNodes.reverse();
+                return { distance: d, pathNodes };
+            }
+            const neighbors = graph.adj.get(u) || [];
+            for (const edge of neighbors) {
+                if (visited.has(edge.to)) continue;
+                const nd = d + edge.weight;
+                if (nd < (dist.get(edge.to) ?? Infinity)) {
+                    dist.set(edge.to, nd);
+                    prev.set(edge.to, u);
+                    pushHeap([nd, edge.to]);
+                }
+            }
+        }
+        return null;
     }
 
     try {
@@ -7501,19 +7444,11 @@ async function getWalkDistance(to, straightDist, isInZone = false) {
             let elements = null;
             for (const srv of servers) {
                 try {
-                    const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 15000);
-                    let res;
-                    try {
-                        res = await fetch(srv, {
-                            method: "POST",
-                            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-                            body: "data=" + encodeURIComponent(overpassQuery),
-                            signal: controller.signal
-                        });
-                    } finally {
-                        clearTimeout(timeoutId);
-                    }
+                    const res = await fetch(srv, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                        body: "data=" + encodeURIComponent(overpassQuery)
+                    });
                     if (res.ok) {
                         const json = await res.json();
                         if (Array.isArray(json?.elements)) {
@@ -8292,7 +8227,7 @@ parts.push(`
 
         renderTable();
 
-        const batchSize = 8;
+        const batchSize = 5;
         for (let i = 0; i < results.length; i += batchSize) {
             const batch = results.slice(i, i + batchSize);
             await Promise.all(batch.map(async (item) => {
@@ -8308,34 +8243,36 @@ parts.push(`
                     return;
                 }
 
-                // 路線與步行距離同時送出，不再逐筆串行等待兩種服務。
-                const [routeRes, walkRes] = await Promise.all([
-                    calcModes.route
-                        ? getRouteDistance(item.座標, item.距離, item.類型 === "交流道入口", item.在範圍內, 'driving')
-                        : Promise.resolve(null),
-                    calcModes.walk
-                        ? getWalkDistance(item.座標, item.距離, item.在範圍內)
-                        : Promise.resolve(null)
-                ]);
-
-                if (calcModes.route && routeRes) {
-                    item.路線距離 = routeRes.value + " m" + routeRes.msg;
-                    item.路線距離數值 = routeRes.value;
+                if (calcModes.route) {
+                    const routeRes = await getRouteDistance(item.座標, item.距離, item.類型 === "交流道入口", item.在範圍內, 'driving');
+                    if (routeRes) {
+                        item.路線距離 = routeRes.value + " m" + routeRes.msg;
+                        item.路線距離數值 = routeRes.value;
+                    } else {
+                        item.路線距離 = "未勾選";
+                        item.路線距離數值 = null;
+                    }
                 } else {
                     item.路線距離 = "未勾選";
                     item.路線距離數值 = null;
                 }
 
-                if (calcModes.walk && walkRes) {
-                    item.步行距離 = walkRes.value + " m" + walkRes.msg;
-                    item.步行距離數值 = walkRes.value;
+                if (calcModes.walk) {
+                    const walkRes = await getWalkDistance(item.座標, item.距離, item.在範圍內);
+                    if (walkRes) {
+                        item.步行距離 = walkRes.value + " m" + walkRes.msg;
+                        item.步行距離數值 = walkRes.value;
+                    } else {
+                        item.步行距離 = "未勾選";
+                        item.步行距離數值 = null;
+                    }
                 } else {
                     item.步行距離 = "未勾選";
                     item.步行距離數值 = null;
                 }
             }));
             renderTable();
-            await new Promise(r => setTimeout(r, 40));
+            await new Promise(r => setTimeout(r, 150));
         }
 
         queryBtn.disabled = false;
@@ -8792,11 +8729,11 @@ document.addEventListener('DOMContentLoaded', () => {
 <!-- ========== iPad / 行動裝置直接點擊觸發 window.print() 確認列 ========== -->
 <div id="ipadPrintReadyBar" role="dialog" aria-label="列印報表確認">
     <div class="ipad-print-msg">
-        <strong>⏳ 正在整理報表</strong><br>
-        <span style="font-size:11px;opacity:0.9;">請稍候…</span>
+        <strong>✅ 報表已整理完成</strong><br>
+        <span style="font-size:11px;opacity:0.9;">請點選右側按鈕開啟系統列印（可另存為 PDF）</span>
     </div>
     <div class="ipad-print-actions">
-        <button id="ipadConfirmPrintBtn" type="button" onclick="triggerDirectPrint()" disabled>整理中…</button>
+        <button id="ipadConfirmPrintBtn" type="button" onclick="triggerDirectPrint()">🖨️ 立即列印</button>
         <button id="ipadCancelPrintBtn" type="button" onclick="hideIpadPrintReadyBar()">✕</button>
     </div>
 </div>
