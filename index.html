@@ -6694,9 +6694,9 @@ async function runQuery() {
 
         origin = [centroidForQuery[0], centroidForQuery[1]];
 
-        const checked = Array.from(document.querySelectorAll('input[type=checkbox]:checked'))
+        const checked = Array.from(document.querySelectorAll('#facility-transport input[type=checkbox]:checked, #facility-public input[type=checkbox]:checked, #facility-special input[type=checkbox]:checked, #facility-business input[type=checkbox]:checked'))
             .map(c => c.value)
-            .filter(v => v !== 'on');
+            .filter(v => v && v !== 'on');
 
         if (checked.length === 0) {
             alert("請至少勾選一項設施類型！");
@@ -6729,11 +6729,11 @@ async function runQuery() {
             else if (v === "business_exhibition_hotel") filters.push(`(node["amenity"="conference_centre"](around:${radius},${queryLat},${queryLon});way["amenity"="conference_centre"](around:${radius},${queryLat},${queryLon});node["tourism"~"hotel|resort|motel"](around:${radius},${queryLat},${queryLon});way["tourism"~"hotel|resort|motel"](around:${radius},${queryLat},${queryLon});relation["tourism"~"hotel|resort|motel"](around:${radius},${queryLat},${queryLon});)`);
         });
 
-               const OVERPASS_SERVERS = [
-            "https://overpass-api.de/api/interpreter",
+        const OVERPASS_SERVERS = [
             "https://overpass.kumi.systems/api/interpreter",
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-            "https://overpass.private.coffee/api/interpreter"
+            "https://overpass.private.coffee/api/interpreter",
+            "https://overpass-api.de/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
         ];
         const BATCH_SIZE = 1;
         const REQUEST_TIMEOUT_MS = 20000;
@@ -6764,7 +6764,10 @@ async function runQuery() {
         }
 
         async function fetchSingleOverpassBatch(batchParts, batchIndex, totalBatches) {
-            const batchQuery = `[out:json][timeout:25];(${batchParts.join("")});out center;`;
+            const cleanedParts = batchParts
+                .map(p => p.trim().replace(/^\((.*)\)$/, "$1"))
+                .join("");
+            const batchQuery = `[out:json][timeout:25];(${cleanedParts});out center;`;
             const body = "data=" + encodeURIComponent(batchQuery);
             let lastError = null;
             const attemptErrors = [];
@@ -6780,14 +6783,19 @@ async function runQuery() {
                     const response = await fetch(serverUrl, {
                         method: "POST",
                         body,
-                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                        headers: {
+                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                            "Accept": "application/json"
+                        },
                         signal: controller.signal
                     });
 
                     clearTimeout(timerId);
 
                     if (!response.ok) {
-                        throw new Error(`HTTP ${response.status}`);
+                        const errBody = await response.text().catch(() => "");
+                        const brief = errBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+                        throw new Error(`HTTP ${response.status}${brief ? ` (${brief})` : ""}`);
                     }
 
                     const json = await response.json();
