@@ -6729,14 +6729,31 @@ async function runQuery() {
             else if (v === "business_exhibition_hotel") filters.push(`(node["amenity"="conference_centre"](around:${radius},${queryLat},${queryLon});way["amenity"="conference_centre"](around:${radius},${queryLat},${queryLon});node["tourism"~"hotel|resort|motel"](around:${radius},${queryLat},${queryLon});way["tourism"~"hotel|resort|motel"](around:${radius},${queryLat},${queryLon});relation["tourism"~"hotel|resort|motel"](around:${radius},${queryLat},${queryLon});)`);
         });
 
-       // === 從這裡開始取代原本的 const overpassQuery ... 到 if (!data) throw new Error("Overpass 查詢失敗"); ===
-        const OVERPASS_SERVERS = [
+               const OVERPASS_SERVERS = [
             "https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter"
         ];
-        const BATCH_SIZE = 2;
-        const REQUEST_TIMEOUT_MS = 12000;
+        const BATCH_SIZE = 1;
+        const REQUEST_TIMEOUT_MS = 20000;
+        const batchErrorDetails = [];
+
+        function formatOverpassError(err, serverUrl) {
+            let host = serverUrl;
+            try {
+                host = new URL(serverUrl).hostname;
+            } catch (e) {}
+            if (!err) return `${host}: 未知錯誤`;
+            if (err.name === "AbortError") {
+                return `${host}: 連線逾時（超過 ${Math.round(REQUEST_TIMEOUT_MS / 1000)} 秒）`;
+            }
+            const msg = String(err.message || err);
+            if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+                return `${host}: 網路連線失敗或遭跨域/防火牆阻擋`;
+            }
+            return `${host}: ${msg}`;
+        }
 
         function chunkArray(arr, size) {
             const chunks = [];
@@ -6750,6 +6767,7 @@ async function runQuery() {
             const batchQuery = `[out:json][timeout:25];(${batchParts.join("")});out center;`;
             const body = "data=" + encodeURIComponent(batchQuery);
             let lastError = null;
+            const attemptErrors = [];
 
             for (let sIdx = 0; sIdx < OVERPASS_SERVERS.length; sIdx++) {
                 const serverUrl = OVERPASS_SERVERS[sIdx];
@@ -6757,9 +6775,7 @@ async function runQuery() {
                 const timerId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
                 try {
-                    if (typeof updateStatus === "function") {
-                        updateStatus(`查詢第 ${batchIndex + 1}/${totalBatches} 批（節點 ${sIdx + 1}/${OVERPASS_SERVERS.length}）...`);
-                    }
+                    queryBtn.innerText = `⌛ 檢索中 (${batchIndex + 1}/${totalBatches}，節點 ${sIdx + 1}/${OVERPASS_SERVERS.length})...`;
 
                     const response = await fetch(serverUrl, {
                         method: "POST",
@@ -6771,23 +6787,27 @@ async function runQuery() {
                     clearTimeout(timerId);
 
                     if (!response.ok) {
-                        throw new Error(`HTTP ${response.status} (${serverUrl})`);
+                        throw new Error(`HTTP ${response.status}`);
                     }
 
                     const json = await response.json();
                     if (!json || !Array.isArray(json.elements)) {
-                        throw new Error(`回傳格式異常 (${serverUrl})`);
+                        throw new Error("回傳資料格式異常");
                     }
 
                     return json.elements;
                 } catch (err) {
                     clearTimeout(timerId);
                     lastError = err;
-                    console.warn(`[Overpass] 第 ${batchIndex + 1} 批於 ${serverUrl} 失敗：`, err.message || err);
+                    const detail = formatOverpassError(err, serverUrl);
+                    attemptErrors.push(detail);
+                    console.warn(`[Overpass] 第 ${batchIndex + 1} 批失敗：${detail}`);
                 }
             }
 
-            throw lastError || new Error(`第 ${batchIndex + 1} 批所有備援伺服器皆失敗`);
+            const batchErr = new Error(attemptErrors.join("；") || `第 ${batchIndex + 1} 批所有備援伺服器皆失敗`);
+            batchErr.attemptErrors = attemptErrors;
+            throw batchErr;
         }
 
         const batches = chunkArray(filters, BATCH_SIZE);
@@ -6804,6 +6824,11 @@ async function runQuery() {
                 }
             } catch (batchErr) {
                 failedBatchCount++;
+                if (Array.isArray(batchErr.attemptErrors)) {
+                    batchErrorDetails.push(...batchErr.attemptErrors);
+                } else if (batchErr?.message) {
+                    batchErrorDetails.push(batchErr.message);
+                }
                 console.warn(`[Overpass] 第 ${i + 1} 批最終失敗，略過該批繼續：`, batchErr.message || batchErr);
             }
         }
@@ -6811,7 +6836,12 @@ async function runQuery() {
         const allElements = Array.from(mergedMap.values());
 
         if (allElements.length === 0 && failedBatchCount === batches.length) {
-            throw new Error("OVERPASS查詢失敗");
+            const uniqueReasons = [...new Set(batchErrorDetails)].slice(0, 4).join("\n• ");
+            throw new Error(`OVERPASS查詢失敗\n• ${uniqueReasons || "所有備援伺服器均無回應"}`);
+        }
+
+        if (failedBatchCount > 0) {
+            showToast(`⚠️ 有 ${failedBatchCount}/${batches.length} 項設施類別查詢逾時或失敗，已顯示其餘成功結果`);
         }
 
         const data = { elements: allElements };
